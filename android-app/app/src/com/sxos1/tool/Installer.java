@@ -35,6 +35,8 @@ public class Installer {
     // 手机跑电脑版（Termux + QEMU 启动 SXOS1.iso，不用 root）
     public static final String PHONE_PC_URL = "https://github.com/dfg14h20080228/SXOS1/releases/latest/download/SXOS1-phone-pc.zip";
     public static final String TERMUX_URL = "https://github.com/termux/termux-app/releases/latest";
+    /** 完整系统镜像（Android 12 arm64 GSI，内置 Winlator + 电脑系统 ISO） */
+    public static final String SYSTEM_IMG_URL = "https://github.com/dfg14h20080228/SXOS1/releases/latest/download/SXOS1-system-arm64.img.xz";
     public static final String PKG_URL = "https://aka.doubaocdn.com/s/1PctytHPg4";
     public static final String MODULE_ID = "sxos1system";
 

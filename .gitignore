@@ -10,3 +10,7 @@ build/
 sdk/
 gsi.img*
 .DS_Store
+
+# 完整镜像（1.1 GB，只在 Release 资产里，不进 git）
+sxos1-complete/*.img
+sxos1-complete/*.img.xz

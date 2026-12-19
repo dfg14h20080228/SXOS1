@@ -29,7 +29,7 @@ CODE=""
 VER=""
 NOTE=""
 
-WHITELIST="SXOS1.apk SXOS1.iso SXOS1-lite-module.zip SXOS1-full-module.zip SXOS1-phone-pc.zip SXOS1-scripts-v4.zip"
+WHITELIST="SXOS1.apk SXOS1.iso SXOS1-system-arm64.img.xz SXOS1-lite-module.zip SXOS1-full-module.zip SXOS1-phone-pc.zip SXOS1-scripts-v4.zip"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -97,17 +97,49 @@ done
 
 # ---------- 2. 上传并校验 ----------
 echo "== 上传"
+# 大于 200 MB 用 python 流式上传：curl --data-binary 会把整包读进内存（out of memory），
+# curl -T 在 GitHub 上只建了个 starter 空资产（下载 404），必须显式 Content-Length 分块发送。
+upload_one() {  # $1=本地文件 $2=资产名
+  f="$1"; name="$2"; sz=$(stat -c %s "$f")
+  if [ "$sz" -gt 209715200 ]; then
+    python3 - "$TOKEN" "$OWNER/$REPO" "$RELEASE_ID" "$f" "$name" <<'PYEOF'
+import http.client, os, sys
+token, repo, rid, path, name = sys.argv[1:6]
+size = os.path.getsize(path)
+conn = http.client.HTTPSConnection("uploads.github.com", timeout=600)
+conn.putrequest("POST", f"/repos/{repo}/releases/{rid}/assets?name={name}")
+conn.putheader("Authorization", "token " + token)
+conn.putheader("Content-Type", "application/octet-stream")
+conn.putheader("Content-Length", str(size))
+conn.putheader("User-Agent", "sxos1-uploader")
+conn.endheaders()
+with open(path, "rb") as fh:
+    while True:
+        b = fh.read(4 * 1024 * 1024)
+        if not b: break
+        conn.send(b)
+r = conn.getresponse(); r.read()
+print("   HTTP", r.status)
+PYEOF
+  else
+    curl -s -X POST "${H[@]}" -H "Content-Type: application/octet-stream" \
+         -T "$f" "$UP/releases/$RELEASE_ID/assets?name=$name" -o /tmp/sxos1_up.json -w '   HTTP %{http_code}\n'
+  fi
+  # 必须确认 state=uploaded，否则只是建了个空壳（下载会 404）
+  st=$(api_assets | python3 -c "
+import sys,json
+for a in json.load(sys.stdin):
+    if a['name']==sys.argv[1]: print(a['state'], a['size']); break
+" "$name")
+  echo "   状态: $st（应为 uploaded $sz）"
+  case "$st" in uploaded\ $sz) ;; *) echo "   上传没完成，停止"; exit 1 ;; esac
+}
+
 for f in "$DIR"/*; do
   name=$(basename "$f")
   case " $WHITELIST " in *" $name "*) ;; *) echo "   跳过（不在白名单）: $name"; continue ;; esac
-  local_sz=$(stat -c %s "$f")
-  echo "   $name ($local_sz 字节)"
-  code=$(curl -s -X POST "${H[@]}" -H "Content-Type: application/octet-stream" \
-        --data-binary @"$f" "$UP/releases/$RELEASE_ID/assets?name=$name" \
-        -o "/tmp/sxos1_up.json" -w '%{http_code}')
-  [ "$code" = "201" ] || { echo "   上传失败 HTTP $code"; cat /tmp/sxos1_up.json; exit 1; }
-  remote_sz=$(python3 -c "import json;print(json.load(open('/tmp/sxos1_up.json')).get('size',0))")
-  [ "$remote_sz" = "$local_sz" ] || { echo "   字节数不一致：本地 $local_sz / 远端 $remote_sz"; exit 1; }
+  echo "   $name ($(stat -c %s "$f") 字节)"
+  upload_one "$f" "$name"
 done
 
 # ---------- 3. 更新页（可选）----------

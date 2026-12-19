@@ -69,8 +69,8 @@ public class MainActivity extends Activity {
     String iName = "SXOS1-精简版.zip";
     long iMin = 6L * 1024 * 1024;
     static final int REQ_SAVE = 1001;
-    static final int MY_CODE = 14;
-    static final String MY_NAME = "1.12.0";
+    static final int MY_CODE = 15;
+    static final String MY_NAME = "1.13.0";
     static final String CH_ID = "dl";
 
     @Override
@@ -390,6 +390,29 @@ public class MainActivity extends Activity {
         });
         cP.addView(bP, btnLp());
         content.addView(cP, cardLp());
+
+        // 卡片：完整系统镜像（换掉安卓本体，真正「一套系统两套生态」）
+        LinearLayout cFull = card("完整系统镜像（换掉安卓本体，刷完就是新系统）",
+                "这是真正的「整套系统」：Android 12 arm64 系统镜像，已经把 SXOS1 品牌、金龙开机、v2.3 调优、"
+                        + "Winlator（150 MB）和电脑系统 SXOS1.iso 全部做进去了。用电脑 fastboot 刷进手机，不是装在手机上的一层壳。");
+        final TextView cFullout = bodyText("刷之前先对照（缺一条都别刷）：\n"
+                + "· CPU 是 ARM64（骁龙/天玑/麒麟 64 位）\n"
+                + "· 原厂 Android 9 以上且支持 Treble\n"
+                + "· Bootloader 已解锁（小米要等 168 小时）\n"
+                + "· 数据已备份 —— 刷机会清空 data\n\n"
+                + "代价说清楚：没有 Google 服务；相机/指纹可能不全好用；想回原厂要重刷官方固件。");
+        cFull.addView(cFullout);
+        Button bFull = button("下载完整系统镜像（解压后 3 GB）", 0xFF2C6BFF, 0xFFFFFFFF);
+        bFull.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { open(Installer.SYSTEM_IMG_URL); }
+        });
+        cFull.addView(bFull, btnLp());
+        Button bFullDoc = button("看刷机步骤（电脑 fastboot）", 0xFF22222C, 0xFFCCCCD4);
+        bFullDoc.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { open("https://github.com/dfg14h20080228/SXOS1/blob/main/sxos1-complete/刷机说明.md"); }
+        });
+        cFull.addView(bFullDoc, btnLp());
+        content.addView(cFull, cardLp());
 
         // 卡片四：没 root
         LinearLayout c4 = card("手机没 root？两条路", "");

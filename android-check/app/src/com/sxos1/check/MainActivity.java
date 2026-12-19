@@ -7,13 +7,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.StatFs;
+import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Display;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -23,15 +24,25 @@ import android.widget.Toast;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 /**
- * SXOS1 体检：刷完机点一下就知道系统层对不对。
- * 不联网、不改系统、不要 root，只读属性、数文件、看目录。
+ * SXOS1 助手：一屏两件事
+ *   上面：体检 —— 系统层到底对不对
+ *   下面：部署 —— 不刷机也能把「跑 Windows 软件」装好
+ * 只读系统属性 + 下载一个 apk，不要 root、不上报任何数据。
  */
 public class MainActivity extends Activity {
 
+    private static final String WINLATOR_URL =
+            "https://github.com/dfg14h20080228/SXOS1/releases/latest/download/Winlator-11.3.apk";
+
     private LinearLayout list;
+    private TextView status;
     private final StringBuilder report = new StringBuilder("===== SXOS1 体检 =====\n");
     private int fail = 0;
 
@@ -47,13 +58,13 @@ public class MainActivity extends Activity {
         sv.addView(root);
 
         TextView title = new TextView(this);
-        title.setText("SXOS1 体检");
+        title.setText("SXOS1 助手");
         title.setTextSize(24);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("刷完机点一下，全绿就说明系统层没问题。红了把这段复制发回来。");
+        sub.setText("彩色部分是体检：红灯=哪一步没生效。\n按钮部分不用刷机，直接把这台手机变成能跑 Windows 软件的机器。");
         sub.setTextSize(13);
         sub.setTextColor(Color.parseColor("#666666"));
         sub.setPadding(0, dp(6), 0, dp(12));
@@ -63,35 +74,71 @@ public class MainActivity extends Activity {
         list.setOrientation(LinearLayout.VERTICAL);
         root.addView(list);
 
-        LinearLayout btns = new LinearLayout(this);
-        btns.setOrientation(LinearLayout.HORIZONTAL);
-        btns.setPadding(0, dp(16), 0, 0);
-        root.addView(btns);
+        TextView h2 = new TextView(this);
+        h2.setText("不刷机部署（先走这条）");
+        h2.setTextSize(17);
+        h2.setTypeface(Typeface.DEFAULT_BOLD);
+        h2.setPadding(0, dp(18), 0, dp(6));
+        root.addView(h2);
 
-        Button copy = new Button(this);
-        copy.setText("复制报告");
-        copy.setOnClickListener(new View.OnClickListener() {
+        Button perm = new Button(this);
+        perm.setText("① 给全盘访问权限（建目录要用）");
+        perm.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                cm.setPrimaryClip(ClipData.newPlainText("SXOS1", report.toString()));
-                Toast.makeText(MainActivity.this, "已复制，粘贴发给我", Toast.LENGTH_SHORT).show();
+                openAllFilesSettings();
             }
         });
-        btns.addView(copy);
+        root.addView(perm);
 
-        Button wl = new Button(this);
-        wl.setText("打开 Winlator");
-        wl.setOnClickListener(new View.OnClickListener() {
+        Button mk = new Button(this);
+        mk.setText("② 建 PCSoftware 投放目录");
+        mk.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                makeDir();
+            }
+        });
+        root.addView(mk);
+
+        Button dl = new Button(this);
+        dl.setText("③ 下载并安装 Winlator（约 157 MB，走 WiFi）");
+        dl.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                downloadWinlator();
+            }
+        });
+        root.addView(dl);
+
+        Button open = new Button(this);
+        open.setText("④ 打开 Winlator");
+        open.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 Intent i = getPackageManager().getLaunchIntentForPackage("com.winlator");
                 if (i == null) {
-                    Toast.makeText(MainActivity.this, "Winlator 没装上", Toast.LENGTH_SHORT).show();
+                    toast("还没装上，先点第③步");
                 } else {
                     startActivity(i);
                 }
             }
         });
-        btns.addView(wl);
+        root.addView(open);
+
+        status = new TextView(this);
+        status.setTextSize(13);
+        status.setTextColor(Color.parseColor("#1565C0"));
+        status.setPadding(0, dp(8), 0, dp(8));
+        root.addView(status);
+
+        Button copy = new Button(this);
+        copy.setText("复制体检报告（发给我看）");
+        copy.setPadding(0, dp(16), 0, 0);
+        copy.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(ClipData.newPlainText("SXOS1", report.toString()));
+                toast("已复制，粘贴发给我");
+            }
+        });
+        root.addView(copy);
 
         setContentView(sv);
 
@@ -102,72 +149,203 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    // ══════════ 部署动作 ══════════
+
+    private void openAllFilesSettings() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+                status.setText("在打开的页面选「允许管理所有文件」，回来点第②步。");
+                return;
+            } catch (Exception ignore) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                    return;
+                } catch (Exception ignore2) {
+                }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 23) {
+            requestPermissions(new String[]{
+                    "android.permission.WRITE_EXTERNAL_STORAGE",
+                    "android.permission.READ_EXTERNAL_STORAGE"}, 1);
+        }
+        status.setText("老系统在弹窗里点允许即可。");
+    }
+
+    private boolean hasAllFiles() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            return Environment.isExternalStorageManager();
+        }
+        return true;
+    }
+
+    private void makeDir() {
+        File pc = new File(Environment.getExternalStorageDirectory(), "SXOS1/PCSoftware");
+        boolean ok = pc.isDirectory() || pc.mkdirs();
+        if (!ok) {
+            status.setText(hasAllFiles()
+                    ? "建不了：" + pc.getAbsolutePath()
+                    : "建不了：先点第①步给全盘访问权限。");
+            return;
+        }
+        try {
+            FileOutputStream fo = new FileOutputStream(new File(pc, "放这里.txt"));
+            fo.write(("把要用 Windows 打开的软件放这个文件夹：\n"
+                    + "  · 绿色版：整个文件夹拖进来，在 Winlator 里双击 exe\n"
+                    + "  · 安装版：.exe / .msi 拖进来，在 Winlator 里点开安装\n"
+                    + "推荐先试：Notepad++、7-Zip、Foxit、老版 Office、各类小工具\n").getBytes("UTF-8"));
+            fo.close();
+        } catch (Exception ignore) {
+        }
+        status.setText("建好了：/sdcard/SXOS1/PCSoftware（用数据线把 exe 拷进去）");
+    }
+
+    private void downloadWinlator() {
+        final File out = ApkProvider.fileOf(this);
+        if (out.exists() && out.length() > 150L * 1024 * 1024) {
+            installApk(out);
+            return;
+        }
+        status.setText("开始下载（157 MB，别退出本页）…");
+        new Thread(new Runnable() {
+            public void run() {
+                HttpURLConnection c = null;
+                try {
+                    c = (HttpURLConnection) new URL(WINLATOR_URL).openConnection();
+                    c.setConnectTimeout(20000);
+                    c.setReadTimeout(60000);
+                    c.setInstanceFollowRedirects(true);
+                    c.connect();
+                    long total = c.getContentLength();
+                    InputStream in = c.getInputStream();
+                    FileOutputStream fo = new FileOutputStream(out);
+                    byte[] buf = new byte[64 * 1024];
+                    long done = 0;
+                    int last = -10;
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        fo.write(buf, 0, n);
+                        done += n;
+                        if (total > 0) {
+                            int pct = (int) (done * 100 / total);
+                            if (pct - last >= 5) {
+                                last = pct;
+                                setStatus("下载中 " + pct + "%（" + (done / 1048576) + "/"
+                                        + (total / 1048576) + " MB）");
+                            }
+                        }
+                    }
+                    fo.close();
+                    in.close();
+                    if (out.length() < 100L * 1024 * 1024) {
+                        setStatus("下载不完整（" + out.length() + " 字节）：点③重试，或让电脑把 apk 传过来装");
+                        return;
+                    }
+                    setStatus("下载完成，正在拉起安装…");
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            installApk(out);
+                        }
+                    });
+                } catch (Exception e) {
+                    setStatus("下载失败：" + e.getClass().getSimpleName()
+                            + "。网络不通就用电脑把 Winlator apk 传到手机，手动装。");
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+            }
+        }).start();
+    }
+
+    private void installApk(File f) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(ApkProvider.uriFor(this), "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            status.setText("系统安装界面出来了 → 点「安装」→ 装完回来点第④步。");
+        } catch (Exception e) {
+            status.setText("拉起安装失败：" + e.getMessage()
+                    + "\n去「设置 → 应用 → 特殊权限 → 安装未知应用」放行本应用后重试。");
+        }
+    }
+
+    private void setStatus(final String s) {
+        runOnUiThread(new Runnable() {
+            public void run() {
+                if (status != null) status.setText(s);
+            }
+        });
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+    }
+
+    // ══════════ 体检 ══════════
+
     private void runChecks() {
-        // 1 系统标识
         String id = getprop("ro.build.display.id");
-        boolean branded = id != null && id.contains("SXOS1");
-        add(branded, "系统标识", branded ? id : (id == null ? "读不到" : id + "（不是 SXOS1，可能没刷进去）"));
+        final boolean branded = id != null && id.contains("SXOS1");
+        if (branded) {
+            add(true, "系统标识", id);
+        } else {
+            add(true, "系统标识", id + "（原厂系统·没刷机，走下面的部署按钮即可）");
+        }
+
         add(true, "机型 / 安卓", getprop("ro.product.model") + " · Android "
                 + getprop("ro.build.version.release") + " (SDK " + getprop("ro.build.version.sdk") + ")");
         add(true, "指令集", getprop("ro.product.cpu.abilist"));
 
-        // 2 Winlator 应用
-        boolean wlInstalled;
+        boolean wl;
         try {
             getPackageManager().getPackageInfo("com.winlator", 0);
-            wlInstalled = true;
+            wl = true;
         } catch (Exception e) {
-            wlInstalled = false;
+            wl = false;
         }
-        add(wlInstalled, "Winlator 已安装", wlInstalled ? "com.winlator 在" : "应用列表里没有，预装失败");
+        add(wl, "Winlator 已安装", wl ? "在（点第④步打开）" : "没有 —— 点第③步装");
 
-        // 3 原生库（最关键：没有这 35 个 so，Winlator 一点就崩）
-        File libDir = new File("/system/app/Winlator/lib/arm64");
-        String[] sos = libDir.list();
-        int n = sos == null ? 0 : sos.length;
-        add(n >= 35, "Winlator 原生库", n + " 个（应为 35）" + (n < 35 ? " —— 这就是一开就崩的原因" : ""));
+        if (branded) {
+            File libDir = new File("/system/app/Winlator/lib/arm64");
+            String[] sos = libDir.list();
+            int n = sos == null ? 0 : sos.length;
+            add(n >= 35, "Winlator 原生库", n + " 个（应为 35）");
+        } else {
+            add(true, "Winlator 原生库", "原厂系统装的是普通应用，不需要预置库");
+        }
 
-        // 4 投放目录
-        boolean pcDir = new File(Environment.getExternalStorageDirectory(), "SXOS1/PCSoftware").isDirectory();
-        add(pcDir, "电脑软件投放目录", pcDir ? "/sdcard/SXOS1/PCSoftware 在" : "没建出来，开机脚本没跑");
+        File pcDir = new File(Environment.getExternalStorageDirectory(), "SXOS1/PCSoftware");
+        add(pcDir.isDirectory(), "投放目录", pcDir.isDirectory() ? "/sdcard/SXOS1/PCSoftware 在" : "没建 —— 点第②步");
 
-        // 5 存储权限（预授权有没有生效）
-        int granted = checkSelfPermission("android.permission.READ_EXTERNAL_STORAGE");
-        add(granted == 0, "存储权限", granted == 0 ? "已授予（可以直接读 PCSoftware）" : "没给，去设置里手动开");
-
-        // 6 SELinux
         String se = exec("getenforce");
         add(true, "SELinux", se == null ? "读不到" : se);
 
-        // 7 刷新率
         Display d = getWindowManager().getDefaultDisplay();
         float hz = d.getRefreshRate();
-        add(hz >= 55, "屏幕刷新率", String.format("%.1f Hz", hz) + (hz < 55 ? "（偏低，可能是省电模式）" : ""));
+        add(hz >= 55, "屏幕刷新率", String.format("%.1f Hz", hz));
 
-        // 8 空间
         StatFs st = new StatFs(Environment.getDataDirectory().getPath());
-        long free = st.getAvailableBytes() / (1024L * 1024L * 1024L);
-        add(free > 1, "可用空间", free + " GB");
+        long freeGb = st.getAvailableBytes() / (1024L * 1024L * 1024L);
+        add(freeGb > 5, "可用空间", freeGb + " GB（Winlator 容器+软件建议留 10 GB 以上）");
 
-        // 9 关键系统应用
-        add(appExists("com.android.packageinstaller") || appExists("com.google.android.packageinstaller"),
-                "APK 安装器", "PackageInstaller 在（能装 apk）");
-        add(appExists("com.android.documentsui"), "文件管理器", "DocumentsUI 在（能点开 apk）");
+        add(appExists("com.google.android.packageinstaller") || appExists("com.android.packageinstaller"),
+                "APK 安装器", "PackageInstaller 在");
+        add(appExists("com.android.documentsui"), "文件管理器", "DocumentsUI 在");
         add(appExists("com.android.settings"), "设置", "Settings 在");
 
-        report.append("\n结论：").append(fail == 0 ? "全部通过" : (fail + " 项不通过"));
-        final String tail = report.toString();
+        final int f = fail;
         runOnUiThread(new Runnable() {
             public void run() {
                 TextView t = new TextView(MainActivity.this);
-                t.setText(fail == 0 ? "全部通过 ✓" : (fail + " 项不通过 ✗"));
-                t.setTextSize(18);
+                t.setText(f == 0 ? "体检全部通过 ✓" : (f + " 项要处理（看上面红字）"));
+                t.setTextSize(16);
                 t.setTypeface(Typeface.DEFAULT_BOLD);
-                t.setTextColor(fail == 0 ? Color.parseColor("#1B7F3B") : Color.parseColor("#C62828"));
-                t.setPadding(0, dp(14), 0, 0);
+                t.setTextColor(f == 0 ? Color.parseColor("#1B7F3B") : Color.parseColor("#C62828"));
+                t.setPadding(0, dp(12), 0, 0);
                 list.addView(t);
-                report.setLength(0);
-                report.append(tail);
             }
         });
     }
@@ -191,7 +369,7 @@ public class MainActivity extends Activity {
                 t.setText(line);
                 t.setTextSize(14);
                 t.setTextColor(okFlag ? Color.parseColor("#1B7F3B") : Color.parseColor("#C62828"));
-                t.setPadding(0, dp(5), 0, dp(5));
+                t.setPadding(0, dp(4), 0, dp(4));
                 list.addView(t);
             }
         });

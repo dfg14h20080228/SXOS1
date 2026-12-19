@@ -77,3 +77,15 @@ cd android-app
 ## 许可
 
 GPL-3.0，见 `LICENSE`。（模块目录内沿用 Magisk 模块模板的 GPL-3 许可。）
+
+---
+
+## 直接下载
+
+| 文件 | 地址 |
+|---|---|
+| 安装助手 APK | https://github.com/dfg14h20080228/SXOS1/releases/download/v1.0.0/SXOS1.apk |
+| 全部版本页 | https://github.com/dfg14h20080228/SXOS1/releases |
+| 源码仓库 | https://github.com/dfg14h20080228/SXOS1 |
+
+仓库内 `release/SXOS1安装助手.apk` 也可直接点开下载；完整一键刷机包（1.1G，含 GSI 镜像）体积超出 GitHub 单文件限制，走网盘/本地分发。

@@ -18,6 +18,12 @@ if [ ! -f "$IMG" ]; then
 fi
 say "镜像就绪：$(du -h "$IMG" | cut -f1)"
 
+# 校验：包不完整就不刷（刷一半是最容易出砖的情况）
+if [ -f "$XZ" ] && [ -f "$HERE/SHA256SUMS" ]; then
+  say "校验镜像完整性…"
+  ( cd "$HERE" && grep -F "$(basename "$XZ")" SHA256SUMS | sha256sum -c - ) || die "校验不通过：包损坏，重新下载"
+fi
+
 # 2. 等设备进 bootloader
 say "手机进 fastboot：关机后按住 音量下+电源，或 adb reboot bootloader"
 for i in $(seq 1 60); do
@@ -26,7 +32,7 @@ for i in $(seq 1 60); do
   [ $i -eq 60 ] && die "没检测到 fastboot 设备"
 done
 fastboot devices
-say "已连接。注意：接下来会清空 data，10 秒内可 Ctrl+C 取消"; sleep 10
+say "已连接。注意：接下来会清空 data（加 --no-wipe 可跳过），10 秒内可 Ctrl+C 取消"; sleep 10
 
 # 3. 关校验（有原厂 vbmeta 时才做）
 if [ -f "$HERE/vbmeta.img" ]; then
@@ -47,7 +53,11 @@ say "刷入系统分区（3 GB，USB 2.0 大约 5~15 分钟，别拔线）"
 fastboot flash system "$IMG" || die "刷写失败：检查分区名是否为 system、BL 是否解锁"
 
 # 6. 清数据 + 重启
-say "清空 data 并重启"
-fastboot -w || fastboot erase userdata
+if [ "${1:-}" = "--no-wipe" ]; then
+  say "按 --no-wipe 跳过清数据（跨版本升级可这样，首次刷不建议）"
+else
+  say "清空 data 并重启"
+  fastboot -w || fastboot erase userdata
+fi
 fastboot reboot
 say "完成。首次开机 3~8 分钟（要重新生成缓存），耐心等。"

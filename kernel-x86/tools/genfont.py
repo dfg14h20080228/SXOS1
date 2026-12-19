@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """把要显示的中文/数字预渲染成点阵字模，输出 C 头文件 glyphs.h。
    内核里没有字体引擎，所有字都得在构建时烘成位图。"""
+import io
 import os
 from PIL import Image, ImageDraw, ImageFont
 
@@ -25,7 +26,24 @@ CORPUS = (
     "骁龙天玑架构芯片平台核心适配高通联发科安卓苹果电脑三生态兼容"
 )
 
-SIZES = [(20, CORPUS), (34, CORPUS), (88, "0123456789:")]
+SIZES = [(20, CORPUS), (34, CORPUS), (88, "0123456789:-")]
+
+
+def corpus_from_source():
+    """把 kernel.c 里所有字符串字面量里的汉字也烘进字模。
+    以前字表是手写死的，新加一句中文界面就会出现“缺字只画出半个词”的怪现象。"""
+    import re, os
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "kernel.c")
+    try:
+        txt = io.open(path, encoding="utf-8").read()
+    except Exception:
+        return CORPUS
+    chars = set(CORPUS)
+    for m in re.finditer(r'"((?:[^"\\]|\\.)*)"', txt):
+        for ch in m.group(1):
+            if ord(ch) >= 0x20 and ch != "\\":
+                chars.add(ch)
+    return "".join(sorted(chars))
 
 
 def render(ch, size):
@@ -50,7 +68,9 @@ def main():
     out = ["// 自动生成，勿手改（tools/genfont.py）", "#ifndef GLYPHS_H", "#define GLYPHS_H", ""]
     out.append("typedef struct { unsigned int cp; int w, h, adv; const unsigned char *data; } Glyph;")
     out.append("")
-    for si, (size, corpus) in enumerate(SIZES):
+    src_corpus = corpus_from_source()
+    sizes = [(sz, (src_corpus if sz != 88 else c)) for sz, c in SIZES]
+    for si, (size, corpus) in enumerate(sizes):
         chars = []
         seen = set()
         for ch in corpus:

@@ -24,16 +24,59 @@ stack_bottom:
         resb 131072               ; 128K 栈
 stack_top:
 
+; GRUB 的 GDT 不能依赖，自己的平铺 GDT：0 空、0x08 代码、0x10 数据
+section .data
+align 8
+gdt_start:
+        dq 0
+        dq 0x00CF9A000000FFFF      ; code  base=0 limit=4G 32bit
+        dq 0x00CF92000000FFFF      ; data  base=0 limit=4G
+gdt_end:
+gdt_desc:
+        dw gdt_end - gdt_start - 1
+        dd gdt_start
+
 section .text
         global _start
+        global irq0_handler
+        global irq12_handler
+        global default_handler
         extern kmain
+        extern timer_irq
+        extern mouse_irq
 
 _start:
         cli
+        lgdt [gdt_desc]
+        mov ax, 0x10
+        mov ds, ax
+        mov es, ax
+        mov fs, ax
+        mov gs, ax
+        mov ss, ax
+        jmp 0x08:.reload
+.reload:
         mov esp, stack_top
         push ebx                  ; multiboot info 指针
         push eax                  ; magic
         call kmain
+
+; ---- 中断桩 ----
+align 4
+irq0_handler:
+        pusha
+        call timer_irq
+        popa
+        iret
+align 4
+irq12_handler:
+        pusha
+        call mouse_irq
+        popa
+        iret
+align 4
+default_handler:
+        iret
 
 .hang:
         cli

@@ -22,6 +22,76 @@ typedef unsigned long long u64;
 static inline void outb(u16 p, u8 v) { __asm__ volatile("outb %0,%1" ::"a"(v), "Nd"(p)); }
 static inline u8   inb(u16 p) { u8 r; __asm__ volatile("inb %1,%0" : "=a"(r) : "Nd"(p)); return r; }
 
+/* ---------------- 中断：IDT + PIC + PIT（用于空闲休眠与毫秒计时） ----------------
+ * 原来主循环是纯轮询死转，CPU 永远 100%，真机上就是发热掉电。
+ * 这里装一个最小 IDT，把 PIC 重映射到 0x20，只开 IRQ0（100Hz 定时器），
+ * 主循环没事干就 hlt 睡到下一次时钟中断，鼠标仍然轮询（IRQ1/12 保持屏蔽）。 */
+extern void irq0_handler(void);
+extern void irq12_handler(void);
+extern void default_handler(void);
+
+typedef struct { u16 off_l; u16 sel; u8 zero; u8 type; u16 off_h; } __attribute__((packed)) IdtGate;
+static IdtGate IDT[256];
+static volatile u32 TICKS = 0;
+
+static void idt_set(int i, void (*fn)(void)) {
+    u32 a = (u32)fn;
+    IDT[i].off_l = a & 0xFFFF;
+    IDT[i].sel = 0x08;
+    IDT[i].zero = 0;
+    IDT[i].type = 0x8E;          /* 存在 | DPL0 | 32位中断门 */
+    IDT[i].off_h = (a >> 16) & 0xFFFF;
+}
+
+/* 汇编里调过来 */
+void timer_irq(void) {
+    TICKS++;
+    outb(0x20, 0x20);            /* EOI 主片 */
+}
+
+/* --- 鼠标字节环形缓冲：中断里只负责收字节，解析放到主循环，尽量短 --- */
+#define MRING 256
+static volatile unsigned char MRB[MRING];
+static volatile int MRH = 0, MRT = 0;
+
+void mouse_irq(void) {
+    unsigned char d = inb(0x60);
+    int n = (MRH + 1) & (MRING - 1);
+    if (n != MRT) { MRB[MRH] = d; MRH = n; }   /* 满了就丢，不阻塞中断 */
+    outb(0xA0, 0x20);                          /* EOI 从片 */
+    outb(0x20, 0x20);                          /* EOI 主片 */
+}
+
+static void irq_setup(void) {
+    for (int i = 0; i < 256; i++) idt_set(i, default_handler);
+    idt_set(0x20, irq0_handler);
+    idt_set(0x2C, irq12_handler);   /* IRQ12 = 从片 IRQ4 = PS/2 鼠标 */
+
+    /* PIC 重映射：主片 0x20-0x27，从片 0x28-0x2F */
+    outb(0x20, 0x11); outb(0xA0, 0x11);
+    outb(0x21, 0x20); outb(0xA1, 0x28);
+    outb(0x21, 0x04); outb(0xA1, 0x02);
+    outb(0x21, 0x01); outb(0xA1, 0x01);
+    outb(0x21, 0xFA);            /* 开 IRQ0(定时器) + IRQ2(级联)，键盘仍屏蔽 */
+    outb(0xA1, 0xEF);            /* 从片只开 IRQ12(鼠标) */
+
+    /* PIT 通道0：100Hz */
+    u32 div = 1193182u / 100u;
+    outb(0x43, 0x36);
+    outb(0x40, div & 0xFF);
+    outb(0x40, (div >> 8) & 0xFF);
+
+    struct { u16 lim; u32 base; } __attribute__((packed)) idtr = { 256 * 8 - 1, (u32)IDT };
+    __asm__ volatile("lidt %0" ::"m"(idtr));
+    __asm__ volatile("sti");
+}
+
+/* 按毫秒睡，和 CPU 快慢无关 */
+static void msleep(u32 ms) {
+    u32 target = TICKS + ms / 10 + 1;
+    while ((int)(TICKS - target) < 0) __asm__ volatile("hlt");
+}
+
 void *memset(void *d, int c, u32 n) {
     u8 *p = (u8 *)d;
     while (n--) *p++ = (u8)c;
@@ -50,7 +120,7 @@ typedef struct {
 static u32 *FB;
 static int SW, SH, PITCHP;      /* 宽、高、每行像素数 */
 static int MX = 512, MY = 400;  /* 指针位置 */
-static int CLICK_X = -1, CLICK_Y = -1, CLICKED = 0;
+static int CLICK_X = -1, CLICK_Y = -1, CLICKED = 0, MBTN = 0;
 
 static inline void px(int x, int y, u32 c) {
     if (x < 0 || y < 0 || x >= SW || y >= SH) return;
@@ -109,6 +179,15 @@ static void vgrad(int x, int y, int w, int h, u32 top, u32 bot) {
 }
 
 /* ---------------- 字模 ---------------- */
+/* 取下一个码点：读指针自己前进，不再在同一个表达式里两次自增 */
+static unsigned utf8_next(const char **ps) {
+    const unsigned char *s = (const unsigned char *)*ps;
+    unsigned cp = *s++;
+    if (cp >= 0xE0)      { cp = ((cp & 0x0F) << 12) | ((s[0] & 0x3F) << 6) | (s[1] & 0x3F); s += 2; }
+    else if (cp >= 0xC0) { cp = ((cp & 0x1F) << 6) | (s[0] & 0x3F); s += 1; }
+    *ps = (const char *)s;
+    return cp;
+}
 static const Glyph *find_glyph(const Glyph *t, int n, unsigned cp) {
     for (int i = 0; i < n; i++) if (t[i].cp == cp) return &t[i];
     return 0;
@@ -117,10 +196,9 @@ static int text_w(int size, const char *s) {
     const Glyph *t = (size >= 88) ? F88 : (size >= 34 ? F34 : F20);
     int n = (size >= 88) ? F88_n : (size >= 34 ? F34_n : F20_n);
     int w = 0;
-    while (*s) {
-        unsigned cp = (unsigned char)*s++;
-        if (cp >= 0xE0) { cp = ((cp & 0x0F) << 12) | (((unsigned char)*s++ & 0x3F) << 6) | ((unsigned char)*s++ & 0x3F); }
-        else if (cp >= 0xC0) { cp = ((cp & 0x1F) << 6) | ((unsigned char)*s++ & 0x3F); }
+    const char *p = s;
+    while (*p) {
+        unsigned cp = utf8_next(&p);
         const Glyph *g = find_glyph(t, n, cp);
         w += g ? g->adv : size / 2;
     }
@@ -130,10 +208,9 @@ static void draw_text(int size, int x, int y, const char *s, u32 color) {
     const Glyph *t = (size >= 88) ? F88 : (size >= 34 ? F34 : F20);
     int n = (size >= 88) ? F88_n : (size >= 34 ? F34_n : F20_n);
     int cx = x;
-    while (*s) {
-        unsigned cp = (unsigned char)*s++;
-        if (cp >= 0xE0) { cp = ((cp & 0x0F) << 12) | (((unsigned char)*s++ & 0x3F) << 6) | ((unsigned char)*s++ & 0x3F); }
-        else if (cp >= 0xC0) { cp = ((cp & 0x1F) << 6) | ((unsigned char)*s++ & 0x3F); }
+    const char *p = s;
+    while (*p) {
+        unsigned cp = utf8_next(&p);
         const Glyph *g = find_glyph(t, n, cp);
         if (!g) continue;
         for (int j = 0; j < g->h; j++) {
@@ -197,30 +274,43 @@ static void mouse_init(void) {
     st |= 0x02;                          /* 开 IRQ12 */
     st &= (u8)~0x20;                     /* 开时钟 */
     outb(0x64, 0x60); outb(0x60, st);
+    while (inb(0x64) & 0x01) { (void)inb(0x60); }   /* 清掉残留字节 */
+    MRH = MRT = 0;
     mouse_cmd(0xF6);                     /* 恢复默认 */
     mouse_cmd(0xF4);                     /* 使能上报 */
 }
 static u8 mpkt[3];
 static int mcyc = 0;
 static void mouse_poll(void) {
-    while (inb(0x64) & 0x01) {
-        u8 st = inb(0x64);
-        u8 d = inb(0x60);
-        if (!(st & 0x20)) continue;      /* 键盘数据，丢掉 */
-        if (mcyc == 0 && !(d & 0x08)) continue;
-        if (mcyc > 0 && (d & 0x08)) mcyc = 0;   /* 上一个包丢字节了，重新对齐 */
+    while (MRT != MRH) {
+        u8 d = MRB[MRT];
+        MRT = (MRT + 1) & (MRING - 1);
+        if (mcyc == 0 && !(d & 0x08)) continue;  /* 不是包首字节，丢掉 */
+        /* 注意：包的第 2、3 字节（dx/dy）本身也可能带 0x08 位，
+         * 以前拿“遇到 0x08 就重新对齐”当防丢包手段，结果把正常的
+         * dx/dy 当成包首，整包被吃掉——鼠标拖到一半就不动了。
+         * 现在字节是中断里按顺序收的，不会丢，直接按 3 字节计数即可。 */
         mpkt[mcyc++] = d;
         if (mcyc == 3) {
             mcyc = 0;
             int dx = (int)(signed char)mpkt[1];
             int dy = (int)(signed char)mpkt[2];
-            if (!(mpkt[0] & 0x40)) MX += dx;
-            if (!(mpkt[0] & 0x80)) MY -= dy;
+            /* PS/2 的 X/Y 溢出位只是“这次移动量大、数值不准”，不是乱码。
+             * 原来直接丢弃带溢出位的移动包，快速拖动时指针会“丢帧”走不动，
+             * 真机上尤其明显——改成照常累加，再钳位到屏幕范围。 */
+            MX += dx;
+            MY -= dy;
             if (MX < 0) MX = 0;
             if (MY < 0) MY = 0;
             if (MX >= SW) MX = SW - 1;
             if (MY >= SH) MY = SH - 1;
-            if (mpkt[0] & 0x01) { CLICK_X = MX; CLICK_Y = MY; CLICKED = 1; }
+            /* 只在“抬起->按下”的瞬间算一次点击：
+             * 按住不放时每个移动包都带按键位，原来会被当成连点。 */
+            {
+                int btn = mpkt[0] & 0x01;
+                if (btn && !MBTN) { CLICK_X = MX; CLICK_Y = MY; CLICKED = 1; }
+                MBTN = btn;
+            }
         }
     }
 }
@@ -386,14 +476,182 @@ static void draw_settings_app(void) {
     }
 }
 
+/* ---------------- 计算器：真的能算，不是画个界面 ---------------- */
+static long CALC_ACC = 0, CALC_CUR = 0;
+static int CALC_OP = 0;        /* 0 无 1 + 2 - 3 * 4 / */
+static int CALC_FRESH = 1;     /* 下一次按数字是否重新开始 */
+static int CALC_ERR = 0;
+
+static void long_str(long v, char *b) {
+    char t[24]; int n = 0;
+    int neg = v < 0;
+    unsigned long u = neg ? (unsigned long)(-v) : (unsigned long)v;
+    if (!u) t[n++] = '0';
+    while (u) { t[n++] = (char)('0' + (u % 10)); u /= 10; }
+    int i = 0;
+    if (neg) b[i++] = '-';
+    while (n) b[i++] = t[--n];
+    b[i] = 0;
+}
+
+static void calc_apply(void) {
+    switch (CALC_OP) {
+        case 1: CALC_ACC += CALC_CUR; break;
+        case 2: CALC_ACC -= CALC_CUR; break;
+        case 3: CALC_ACC *= CALC_CUR; break;
+        case 4: if (CALC_CUR == 0) { CALC_ERR = 1; CALC_ACC = 0; } else CALC_ACC /= CALC_CUR; break;
+        default: CALC_ACC = CALC_CUR; break;
+    }
+    CALC_CUR = CALC_ACC;
+    CALC_OP = 0;
+}
+
+/* 键值：0-9 数字 / 10 退格 / 11 清零 / 12 等号 / 13 + / 14 - / 15 * / 16 / */
+static void calc_key(int k) {
+    if (CALC_ERR && k != 11) return;
+    if (k >= 0 && k <= 9) {
+        if (CALC_FRESH) { CALC_CUR = k; CALC_FRESH = 0; }
+        else if (CALC_CUR < 100000000L && CALC_CUR > -100000000L) CALC_CUR = CALC_CUR * 10 + k;
+    } else if (k == 10) {
+        CALC_CUR /= 10;
+        if (CALC_CUR == 0) CALC_FRESH = 1;
+    } else if (k == 11) {
+        CALC_ACC = CALC_CUR = 0; CALC_OP = 0; CALC_FRESH = 1; CALC_ERR = 0;
+    } else if (k == 12) {
+        calc_apply(); CALC_FRESH = 1;
+    } else {
+        if (CALC_OP) calc_apply();
+        else CALC_ACC = CALC_CUR;
+        CALC_OP = k - 12;          /* 13->1 +  14->2 -  15->3 *  16->4 / */
+        CALC_FRESH = 1;
+    }
+}
+
+static void draw_calc_app(void) {
+    draw_header(10, "计算器");
+    vgrad(PX, PY + 96, PW, PH - 96, 0x14263C, 0x0B1626);
+    /* 显示屏 */
+    rrect(PX + 20, PY + 112, PW - 40, 116, 18, 0x0E1C2B);
+    char b[24];
+    if (CALC_ERR) { const char *e = "错误"; b[0]=e[0]; b[1]=e[1]; b[2]=0; }
+    else long_str(CALC_CUR, b);
+    int w = text_w(88, b);
+    draw_text(88, PX + PW - 36 - w, PY + 132, b, 0xFFFFFF);
+    if (CALC_OP) {
+        const char *ops[] = {"", "+", "-", "×", "÷"};
+        /* 小一号：用 20 号字画个运算符提示，运算符在字库里都有 */
+        text_c(20, PX + PW / 2, PY + 244, ops[CALC_OP], 0x8FA8C0);
+    }
+    /* 键盘 4x5 */
+    static const char *KEYS[20] = {
+        "C", "←", "÷", "×",
+        "7", "8", "9", "-",
+        "4", "5", "6", "+",
+        "1", "2", "3", "=",
+        "0", "0", "0", "="
+    };
+    static const int ACT[20] = {
+        11, 10, 16, 15,
+        7, 8, 9, 14,
+        4, 5, 6, 13,
+        1, 2, 3, 12,
+        -1, -1, -1, -1
+    };
+    int cw = (PW - 40) / 4, ch = 76;
+    for (int i = 0; i < 16; i++) {
+        int col = i % 4, row = i / 4;
+        int x = PX + 20 + col * cw + 6, y = PY + 300 + row * (ch + 12);
+        int ww = cw - 12;
+        int accent = (col == 3) || (i == 0);
+        rrect(x, y, ww, ch, 18, accent ? 0x2C4A6B : 0x1C3350);
+        text_c(34, x + ww / 2, y + (ch - 34) / 2 - 4, KEYS[i], 0xFFFFFF);
+        push_hit(x, y, ww, ch, 200 + ACT[i]);
+    }
+    /* 0 占两格 */
+    int x0 = PX + 20 + 6, y0 = PY + 300 + 4 * (ch + 12);
+    rrect(x0, y0, cw * 2 - 12, ch, 18, 0x1C3350);
+    text_c(34, x0 + (cw - 6), y0 + (ch - 34) / 2 - 4, "0", 0xFFFFFF);
+    push_hit(x0, y0, cw * 2 - 12, ch, 200 + 0);
+}
+
+/* ---------------- 时钟：真的在走 ---------------- */
+/* 60 个分钟方向的定点单位向量（×1000），表盘刻度和指针共用 */
+static const short DIRX60[60] = {0,105,208,309,407,500,588,669,743,809,866,914,951,978,995,1000,995,978,951,914,866,809,743,669,588,500,407,309,208,105,0,-105,-208,-309,-407,-500,-588,-669,-743,-809,-866,-914,-951,-978,-995,-1000,-995,-978,-951,-914,-866,-809,-743,-669,-588,-500,-407,-309,-208,-105};
+static const short DIRY60[60] = {-1000,-995,-978,-951,-914,-866,-809,-743,-669,-588,-500,-407,-309,-208,-105,0,105,208,309,407,500,588,669,743,809,866,914,951,978,995,1000,995,978,951,914,866,809,743,669,588,500,407,309,208,105,0,-105,-208,-309,-407,-500,-588,-669,-743,-809,-866,-914,-951,-978,-995};
+
+static void draw_clock_app(void) {
+    draw_header(9, "时钟");
+    vgrad(PX, PY + 96, PW, PH - 96, 0x14263C, 0x0B1626);
+    int h, m, d, mo, wd;
+    read_time(&h, &m, &d, &mo, &wd);
+    char t[8];
+    t[0] = (char)('0' + h / 10); t[1] = (char)('0' + h % 10); t[2] = ':';
+    t[3] = (char)('0' + m / 10); t[4] = (char)('0' + m % 10); t[5] = 0;
+    text_c(88, PX + PW / 2, PY + 150, t, 0xFFFFFF);
+    char dt[40];
+    int k = 0;
+    if (mo >= 10) dt[k++] = (char)('0' + mo / 10);
+    dt[k++] = (char)('0' + mo % 10);
+    dt[k++] = (char)0xE6; dt[k++] = (char)0x9C; dt[k++] = (char)0x88;
+    if (d >= 10) dt[k++] = (char)('0' + d / 10);
+    dt[k++] = (char)('0' + d % 10);
+    dt[k++] = (char)0xE6; dt[k++] = (char)0x97; dt[k++] = (char)0xA5;
+    dt[k] = 0;
+    text_c(34, PX + PW / 2, PY + 300, dt, 0xDCE6F2);
+    const char *WD[] = {"星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"};
+    if (wd >= 0) text_c(20, PX + PW / 2, PY + 350, WD[wd % 7], 0x8FA8C0);
+
+    /* 表盘：60 个方向查表，刻度 + 时/分针按真实角度指 */
+    int cxc = PX + PW / 2, cyc = PY + 505, r = 118;
+    int m_ = m % 60;
+    int hi = ((h % 12) * 5 + m / 12) % 60;
+    /* 外圈 */
+    for (int a = 0; a < 60; a++) {
+        int long_tick = (a % 5 == 0);
+        int len = long_tick ? 14 : 7;
+        int sz = long_tick ? 4 : 2;
+        for (int k = 0; k < len; k += 2) {
+            int rr = r - k;
+            int x_ = cxc + (int)((long)DIRX60[a] * rr / 1000);
+            int y_ = cyc + (int)((long)DIRY60[a] * rr / 1000);
+            fill(x_ - sz / 2, y_ - sz / 2, sz, sz, long_tick ? 0x9FB6D0 : 0x3D5A7C);
+        }
+    }
+    /* 分针（金色） */
+    for (int i = 1; i <= 70; i++) {
+        int x_ = cxc + (int)((long)DIRX60[m_] * (r - 26) * i / 70 / 1000);
+        int y_ = cyc + (int)((long)DIRY60[m_] * (r - 26) * i / 70 / 1000);
+        fill(x_ - 1, y_ - 1, 3, 3, 0xE8C46A);
+    }
+    /* 时针（白） */
+    for (int i = 1; i <= 46; i++) {
+        int x_ = cxc + (int)((long)DIRX60[hi] * (r - 56) * i / 46 / 1000);
+        int y_ = cyc + (int)((long)DIRY60[hi] * (r - 56) * i / 46 / 1000);
+        fill(x_ - 2, y_ - 2, 5, 5, 0xFFFFFF);
+    }
+    fill(cxc - 6, cyc - 6, 12, 12, 0xE8C46A);
+    fill(cxc - 2, cyc - 2, 4, 4, 0x14263C);
+}
+
+/* ---------------- 相册：把开机神龙当第一张照片 ---------------- */
+static void draw_gallery_app(void) {
+    draw_header(4, "相册");
+    vgrad(PX, PY + 96, PW, PH - 96, 0x111C2B, 0x0B1626);
+    int dx = PX + (PW - DRAGON_W) / 2;
+    draw_sprite(dx, PY + 110, 255);
+    rrect(PX + 24, PY + 130 + DRAGON_H, PW - 48, 96, 18, 0x1D3550);
+    text_c(20, PX + PW / 2, PY + 152 + DRAGON_H, "SXOS1 开机神龙", 0xFFFFFF);
+    text_c(20, PX + PW / 2, PY + 190 + DRAGON_H, "共 1 张照片", 0x9FB3C8);
+}
+
 static void draw_generic_app(int app) {
     draw_header(app, APP_NAME[app]);
     vgrad(PX, PY + 96, PW, PH - 96, 0x14263C, 0x0B1626);
     rrect(PX + 60, PY + 220, PW - 120, 300, 24, 0x1D3550);
     app_icon(PX + PW / 2 - 40, PY + 260, 80, app);
     text_c(34, PX + PW / 2, PY + 370, APP_NAME[app], 0xFFFFFF);
-    text_c(20, PX + PW / 2, PY + 430, "系统模块正在加载", 0x9FB3C8);
-    text_c(20, PX + PW / 2, PY + 470, "请稍候", 0x9FB3C8);
+    text_c(20, PX + PW / 2, PY + 430, "界面演示", 0x9FB3C8);
+    text_c(20, PX + PW / 2, PY + 470, "此页为界面演示", 0x9FB3C8);
 }
 
 /* ---------------- 开机画面：神龙 + SXOS1 + 进度条 ---------------- */
@@ -421,9 +679,9 @@ static void splash(void) {
     for (int p = 0; p <= 100; p += 4) {
         rrect(bx, by, bw * p / 100 + 1, 6, 3, 0xE8C46A);
         /* 进度条下面刷一行，防止旧长度残留（靠先画底槽实现，这里只前进） */
-        for (volatile int t = 0; t < 900000; t++) {}
+        msleep(55);
     }
-    for (volatile int t = 0; t < 6000000; t++) {}
+    msleep(700);
 }
 
 /* 把机身四角重新切圆，任何界面内容都不会顶破圆角 */
@@ -452,6 +710,43 @@ static void draw_cursor(void) {
     fill(MX + 2, MY + 18, 8, 6, 0xFFFFFF);
 }
 
+/* ---------------- 指针局部重绘 ----------------
+ * 原来鼠标每动一个像素都要重画整屏（1024x768 ≈ 78 万次写），
+ * 真机上就是指针拖影、发涩。这里把指针底下的像素存下来，
+ * 移动时先还原旧位置、再在新位置存背景画指针，只碰 20x30 的小块。 */
+#define CUR_W 22
+#define CUR_H 32
+static u32 CUR_BG[CUR_W * CUR_H];
+static int CBX, CBY, CBW, CBH, CB_VALID = 0;
+
+static void cursor_erase(void) {
+    if (!CB_VALID) return;
+    for (int j = 0; j < CBH; j++)
+        for (int i = 0; i < CBW; i++) {
+            int X = CBX + i, Y = CBY + j;
+            if (X >= 0 && Y >= 0 && X < SW && Y < SH) FB[Y * PITCHP + X] = CUR_BG[j * CBW + i];
+        }
+    CB_VALID = 0;
+}
+
+static void cursor_paint(void) {
+    cursor_erase();
+    CBX = MX > 0 ? MX - 1 : 0;
+    CBY = MY > 0 ? MY - 1 : 0;
+    int ex = MX + 20, ey = MY + 28;
+    if (ex > SW) ex = SW;
+    if (ey > SH) ey = SH;
+    CBW = ex - CBX; CBH = ey - CBY;
+    if (CBW <= 0 || CBH <= 0) return;
+    if (CBW > CUR_W) CBW = CUR_W;
+    if (CBH > CUR_H) CBH = CUR_H;
+    for (int j = 0; j < CBH; j++)
+        for (int i = 0; i < CBW; i++)
+            CUR_BG[j * CBW + i] = FB[(CBY + j) * PITCHP + CBX + i];
+    CB_VALID = 1;
+    draw_cursor();
+}
+
 static void render(void) {
     /* 桌面背景（手机外的部分）：深灰工作台 */
     fill(0, 0, SW, SH, 0x0A0C10);
@@ -464,13 +759,15 @@ static void render(void) {
     else {
         if (APP == 0) draw_phone_app();
         else if (APP == 1) draw_messages_app();
+        else if (APP == 4) draw_gallery_app();
         else if (APP == 7) draw_settings_app();
+        else if (APP == 9) draw_clock_app();
+        else if (APP == 10) draw_calc_app();
         else draw_generic_app(APP);
     }
     clip_corners();
     /* 品牌字 */
     draw_text(20, 30, SH - 40, "SXOS1", 0x5A6472);
-    draw_cursor();
 }
 
 void kmain(u32 magic, MBInfo *mbi) {
@@ -481,19 +778,32 @@ void kmain(u32 magic, MBInfo *mbi) {
     PITCHP = mbi->framebuffer_pitch / 4;
     if (SW <= 0 || SH <= 0) { SW = 1024; SH = 768; PITCHP = 1024; }
 
+    irq_setup();                 /* 定时器 + 中断，给 msleep 和空闲休眠用 */
     mouse_init();
     splash();
 
     int lx = -1, ly = -1, ls = -1, la = -1, dirty = 1;
+    int last_min = -1;
+    int need_full = 1;
+    (void)dirty;
     for (;;) {
         mouse_poll();
-        if (MX != lx || MY != ly || SCREEN != ls || APP != la) dirty = 1;
-        if (dirty) {
+        {
+            int hh, mm, dd, mo2, wd2;
+            read_time(&hh, &mm, &dd, &mo2, &wd2);
+            if (mm != last_min) { last_min = mm; need_full = 1; }   /* 分钟一跳就刷新状态栏 */
+        }
+        if (SCREEN != ls || APP != la || need_full) {
+            CB_VALID = 0;            /* 整屏重画，旧指针底片作废，别糊回去 */
             NHITS = 0;
             render();
-            dirty = 0;
-            lx = MX; ly = MY; ls = SCREEN; la = APP;
+            cursor_paint();
+            need_full = 0;
+            ls = SCREEN; la = APP;
+        } else if (MX != lx || MY != ly) {
+            cursor_paint();          /* 只有指针动：只重画那一小块 */
         }
+        lx = MX; ly = MY;
         if (CLICKED) {
             CLICKED = 0;
             for (int i = NHITS - 1; i >= 0; i--) {
@@ -504,10 +814,13 @@ void kmain(u32 magic, MBInfo *mbi) {
                     else if (a == 2) { SCREEN = 1; APP = -1; }       /* 返回 */
                     else if (a == 3) { SCREEN = 1; APP = -1; }       /* 回桌面 */
                     else if (a >= 100 && a < 112) { APP = a - 100; SCREEN = 2; }
-                    dirty = 1;
+                    else if (a >= 200) { calc_key(a - 200); }
+                    need_full = 1;
                     break;
                 }
             }
         }
+        /* 没有要重画的东西就睡，等下一次时钟中断或鼠标数据来唤醒 */
+        if (!need_full && !CLICKED) __asm__ volatile("hlt");
     }
 }

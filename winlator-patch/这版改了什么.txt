@@ -1,0 +1,52 @@
+SXOS1 · Winlator 11.3 改版说明（改的是内核参数，不是外壳）
+======================================================
+原版：Winlator 11.3（brunodev85，GPL-3.0 开源）
+本版：只改了一个文件 —— APK 内 assets/box64/default.box64rc
+      这是 box64（x86→ARM 翻译层）的"按程序名给参数"的规则表。
+      外壳、界面、驱动、Wine 全部没动，包名和版本号也没变（com.winlator 11.3）。
+
+【改了什么，为什么改】
+
+1) 删掉 .NET 安装包的"强制退出"规则（这是最值钱的一处）
+   原版里这 5 条：
+       [*dotnetfx*]        BOX64_EXIT=1
+       [*ndp452-kb*]       BOX64_EXIT=1
+       [*ndp462-kb*]       BOX64_EXIT=1
+       [*ndp472-kb*]       BOX64_EXIT=1
+       [*ndp48-x86-x64*]   BOX64_EXIT=1
+   意思是：一看到 .NET 安装器，直接 kill，不给你试的机会。
+   大量国产小工具、老 ERP、打单软件都要 .NET 4.x，所以以前"装一半就退"。
+   现在：放行，并给它们保守参数（BIGBLOCK=0、SAFEFLAGS=2、CALLRET=0），
+   让 .NET 2.0/3.5/4.x 有机会装完。
+   说明：.NET 4.8 在 box64 上仍可能装不完，属于翻译层能力上限，不保证。
+
+2) 安装器类程序默认给保守参数（救"装到一半闪退"）
+       [setup.exe] / [Setup.exe]      BIGBLOCK=0 + SAFEFLAGS=2
+       [/msiexec.exe]                 BIGBLOCK=0 + SAFEFLAGS=2
+       [/regsvr32.exe]                BIGBLOCK=0
+   原版这些走全局默认（BIGBLOCK=1），安装器最容易崩在 bigblock 上。
+
+3) 桌面与 .NET 运行时
+       [/explorer.exe]    STRONGMEM=1     （桌面偶尔闪退/图标空白）
+       [/mscoree.dll]     SAFEFLAGS=2 + BIGBLOCK=0  （.NET 运行时本体）
+
+4) 原有 50 多个游戏/软件规则一条没删（Steam、巫师3、re2 等全保留）。
+
+【验证到什么程度（说实话）】
+✓ 改后的 default.box64rc 结构校验：54 个节、无重名节、无非法键
+✓ APK 重新对齐（zipalign -p 4 通过）
+✓ 重新签名并验证通过（v2 + v3 方案）
+✓ 包名/版本号/ABI 与官方一致：com.winlator 11.3 / arm64-v8a / minSdk 26
+✗ 没有真机跑过 .NET 安装（这机器没有安卓设备；只能你装上试）
+✗ .NET 4.8 是否真能装完，无法保证
+
+【注意：签名变了】
+官方签名是作者的，我这边只能用我们自己的证书签，所以：
+  装这个版本前，手机上如果已有 Winlator，必须先卸载（旧容器会没）
+  助手 bat 已经自动处理：装不上就卸载重装
+
+【合规】
+Winlator 是 GPL-3.0。本修改版按 GPL 要求同时提供修改内容与源码出处：
+  源码：https://github.com/brunodev85/Winlator
+  补丁：本目录 default.box64rc（改后全文），以及
+        https://github.com/dfg14h20080228/SXOS1  winlator-patch/ 目录

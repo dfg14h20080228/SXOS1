@@ -155,3 +155,16 @@ GPL-3.0，见 `LICENSE`。（模块目录内沿用 Magisk 模块模板的 GPL-3 
 | 源码仓库 | https://github.com/dfg14h20080228/SXOS1 |
 
 仓库内 `release/SXOS1安装助手-v1.8.2.apk` 也可直接点开下载；完整一键刷机包（1.1G，含 GSI 镜像）体积超出 GitHub 单文件限制，走网盘/本地分发。
+
+## 自测与实测（2026-12-19）
+
+电脑版 `kernel-x86` 已在 QEMU 里跑通并逐项点击验证，修掉 7 个真实缺陷（CPU 满载、鼠标拖动断流、连点、整屏重画、中文缺字、未定义行为等），
+细节见 **[docs/自测报告.md](docs/自测报告.md)**，实拍图见 `docs/screenshots/`。
+
+| 锁屏 | 桌面 |
+| --- | --- |
+| ![](docs/screenshots/lock.png) | ![](docs/screenshots/home.png) |
+
+| 计算器（5+3=8） | 时钟 | 相册 | 设置 |
+| --- | --- | --- | --- |
+| ![](docs/screenshots/calc.png) | ![](docs/screenshots/clock.png) | ![](docs/screenshots/gal.png) | ![](docs/screenshots/set.png) |

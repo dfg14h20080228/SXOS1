@@ -81,6 +81,20 @@ for f in "$DIR"/*; do
   fi
 done
 
+
+# ---------- 1.5 清掉白名单之外的杂项资产（旧版本残留）----------
+echo "== 清理白名单外的残留资产"
+api_assets | python3 -c "
+import sys,json
+wl=sys.argv[1].split()
+for a in json.load(sys.stdin):
+    if a['name'] not in wl: print(a['id'], a['name'])
+" "$WHITELIST" | while read -r id name; do
+  [ -n "${id:-}" ] || continue
+  code=$(curl -s -X DELETE "${H[@]}" "$API/releases/assets/$id" -o /dev/null -w '%{http_code}')
+  echo "   删除残留 $name (id $id) → $code"
+done
+
 # ---------- 2. 上传并校验 ----------
 echo "== 上传"
 for f in "$DIR"/*; do

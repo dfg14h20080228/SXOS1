@@ -197,3 +197,22 @@ bash publish.sh --dir /path/to/产物
 | `SXOS1.iso` | 电脑系统镜像（x86） |
 
 APK 内置的下载地址全部走 `releases/latest/download/<资产名>`，所以**只要按这套名字覆盖，App 里所有入口永远指向最新版**，不需要改代码。
+
+## 一条命令发版（以后每次更新都照这个来）
+
+```bash
+./make-release.sh --code 15 --ver 1.13.0 --note "这次改了什么"
+```
+
+它会连做六件事，任何一步失败立刻退出：
+
+1. 把版本号写进 `MainActivity.java` / `AndroidManifest.xml` / `build.sh`
+2. 重打模块 zip（lite / full / phone-pc / scripts）
+3. 把模块、ISO、脚本塞进 APK 的 assets，重新构建 APK
+4. `publish.sh` 覆盖上传：**同名资产先删再传**，且**白名单外的残留资产一并删掉**
+5. 改更新页标记 → 发布 → 轮询到 `finished`
+6. 六个固定地址逐个校验 HTTP 200
+
+不确定会做什么时先干跑：`./make-release.sh --dry-run`（只准备、不删除不上传）。
+
+**硬规则**：仓库永远只有一个 latest 发布、只有这六个资产名。旧版本、旧名字、临时文件都不会留在线上。

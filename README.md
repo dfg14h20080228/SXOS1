@@ -38,6 +38,17 @@ docs/              原理、构建、刷机、边界说明
 
 ---
 
+## 安装助手 v1.8 优化记录
+
+- **体积**：477 KB → **149 KB**（开机龙图与图标改 WebP，画质不变）
+- **下载源**：系统层改走 GitHub 官方发布为主源，原来豆包短链做自动备份，主源不通自动切换
+- **稳定性**：修掉 su 输出管道可能读死锁的问题，加 25 秒超时（root 授权框一直不点不会卡死）
+- **下载体验**：显示实时速度、剩余时间；续传按 Content-Range 精确核对总长
+- **防半包**：下载完校验 zip 尾部 EOCD，半截文件不会再被拿去装
+- **卸载**：标记卸载后不再直接重启，改为询问
+
+---
+
 ## 快速开始
 
 ### 一、只想在电脑上看看这个系统长什么样
@@ -89,7 +100,9 @@ GPL-3.0，见 `LICENSE`。（模块目录内沿用 Magisk 模块模板的 GPL-3 
 
 | 文件 | 地址 |
 |---|---|
-| 安装助手 APK | https://github.com/dfg14h20080228/SXOS1/releases/download/v1.0.0/SXOS1.apk |
+| 安装助手 APK（v1.8，149 KB） | https://github.com/dfg14h20080228/SXOS1/releases/download/v1.8.0/SXOS1.apk |
+| 系统层·精简版（8 MB，金龙开机+改名） | https://github.com/dfg14h20080228/SXOS1/releases/download/v1.8.0/SXOS1-lite-module.zip |
+| 系统层·完整版（158 MB，含 Winlator） | https://github.com/dfg14h20080228/SXOS1/releases/download/v1.8.0/SXOS1-full-module.zip |
 | 全部版本页 | https://github.com/dfg14h20080228/SXOS1/releases |
 | 源码仓库 | https://github.com/dfg14h20080228/SXOS1 |
 

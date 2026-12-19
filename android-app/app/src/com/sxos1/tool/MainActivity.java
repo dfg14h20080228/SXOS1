@@ -2,6 +2,9 @@ package com.sxos1.tool;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
@@ -9,13 +12,17 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.ContentValues;
 import android.content.pm.PackageInstaller;
+import android.provider.MediaStore;
+import android.provider.Settings;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
@@ -34,6 +41,7 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.OutputStream;
 
 public class MainActivity extends Activity {
@@ -49,12 +57,17 @@ public class MainActivity extends Activity {
     TextView badge;
     boolean autoRan = false;
     String lastReport = "";
+    TextView card2Out;
+    ProgressBar card2Bar;
+    Button card2Btn;
     String iUrl = Installer.MODULE_URL_LITE;
+    String iUrl2 = Installer.MODULE_URL_LITE_BACKUP;
     String iName = "SXOS1-精简版.zip";
     long iMin = 6L * 1024 * 1024;
     static final int REQ_SAVE = 1001;
-    static final int MY_CODE = 5;
-    static final String MY_NAME = "1.5";
+    static final int MY_CODE = 8;
+    static final String MY_NAME = "1.7";
+    static final String CH_ID = "dl";
 
     @Override
     protected void onCreate(Bundle b) {
@@ -71,6 +84,10 @@ public class MainActivity extends Activity {
         sv.setFillViewport(true);
         sv.addView(content, new ViewGroup.LayoutParams(-1, -1));
         root.addView(sv, new FrameLayout.LayoutParams(-1, -1));
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            try { requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 22); } catch (Throwable ignore) {}
+        }
 
         if (getSharedPreferences("sxos1", 0).getBoolean("seen", false)) {
             buildHome();
@@ -155,12 +172,22 @@ public class MainActivity extends Activity {
     void buildHome() {
         content.removeAllViews();
 
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.dragon);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        llp.rightMargin = dp(10);
+        head.addView(logo, llp);
+        content.addView(head);
+
         TextView title = new TextView(this);
         title.setText("SXOS1 安装助手");
         title.setTextColor(GOLD);
         title.setTextSize(26);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        content.addView(title);
+        head.addView(title);
 
         TextView sub = new TextView(this);
         sub.setText("骁龙 / 天玑 · 安卓 + Win 双生态 · 全部在手机上完成");
@@ -211,9 +238,11 @@ public class MainActivity extends Activity {
         // 卡片二：安装
         LinearLayout c2 = card("② 一键安装 SXOS1 系统层", "两个版本可选：精简 8 MB（金龙 + 改名）/ 完整 158 MB（多一个 Winlator）。都需要已 root");
         final TextView c2out = bodyText("");
+        card2Out = c2out;
         final ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bar.setMax(100);
         bar.setVisibility(View.GONE);
+        card2Bar = bar;
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, dp(4));
         blp.topMargin = dp(10);
         c2.addView(bar, blp);
@@ -221,16 +250,17 @@ public class MainActivity extends Activity {
         final Button b2 = button("装精简版（8 MB，金龙 + 改名）", 0xFF2C6BFF, 0xFFFFFFFF);
         b2.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                iUrl = Installer.MODULE_URL_LITE; iName = "SXOS1-精简版.zip"; iMin = 6L * 1024 * 1024;
+                iUrl = Installer.MODULE_URL_LITE; iUrl2 = Installer.MODULE_URL_LITE_BACKUP; iName = "SXOS1-精简版.zip"; iMin = 6L * 1024 * 1024;
                 startInstall(b2, c2out, bar);
             }
         });
+        card2Btn = b2;
         c2.addView(b2, btnLp());
 
         final Button b2b = button("装完整版（158 MB，含 Winlator）", 0xFF1E2A44, 0xFF9EC1FF);
         b2b.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                iUrl = Installer.MODULE_URL; iName = "SXOS1-完整版.zip"; iMin = 100L * 1024 * 1024;
+                iUrl = Installer.MODULE_URL; iUrl2 = Installer.MODULE_URL_BACKUP; iName = "SXOS1-完整版.zip"; iMin = 100L * 1024 * 1024;
                 startInstall(b2b, c2out, bar);
             }
         });
@@ -280,7 +310,7 @@ public class MainActivity extends Activity {
         content.addView(c4, cardLp());
 
         TextView foot = new TextView(this);
-        foot.setText("版本 1.5 · 杨凌同城水电维修 专用\n只读检测，不改系统分区；模块可随时卸载还原");
+        foot.setText("版本 1.8 · 杨凌同城水电维修 专用\n只读检测，不改系统分区；模块可随时卸载还原");
         foot.setTextColor(0xFF55555E);
         foot.setTextSize(11);
         foot.setLineSpacing(dp(3), 1f);
@@ -383,6 +413,19 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
         rl.topMargin = dp(10);
         resultBox.addView(row, rl);
+
+        if (r.score >= 1) {
+            Button quick = button(r.score == 2 ? "先试精简版（8 MB，零风险）" : "直接装精简版（8 MB）", 0xFF2C6BFF, 0xFFFFFFFF);
+            quick.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    iUrl = Installer.MODULE_URL_LITE; iUrl2 = Installer.MODULE_URL_LITE_BACKUP; iName = "SXOS1-精简版.zip"; iMin = 6L * 1024 * 1024;
+                    if (card2Btn != null) startInstall(card2Btn, card2Out, card2Bar);
+                }
+            });
+            LinearLayout.LayoutParams ql = new LinearLayout.LayoutParams(-1, -2);
+            ql.topMargin = dp(10);
+            resultBox.addView(quick, ql);
+        }
     }
 
     void saveReport() {
@@ -456,6 +499,17 @@ public class MainActivity extends Activity {
 
         new Thread(new Runnable() {
             public void run() {
+                if (!Installer.isArm64()) {
+                    ui.post(new Runnable() {
+                        public void run() {
+                            out.setTextColor(RED);
+                            out.setText("✗ 已拦截：这台手机不是 ARM64 架构。\nSXOS1 系统层只支持 ARM64（骁龙/天玑），装了也起不来，为防变砖不给你装。");
+                            resetInstallButton(btn, "一键安装（需 root）", out, bar);
+                            bar.setVisibility(View.GONE);
+                        }
+                    });
+                    return;
+                }
                 final boolean root = Checker.hasRoot();
                 if (!root) {
                     ui.post(new Runnable() {
@@ -479,26 +533,39 @@ public class MainActivity extends Activity {
                 });
                 final File dest = Installer.targetFile(MainActivity.this, iName);
                 try {
-                    if (dest.exists() && Installer.isZip(dest) && dest.length() > iMin) {
+                    if (dest.exists() && Installer.isZipComplete(dest) && dest.length() > iMin) {
                         ui.post(new Runnable() { public void run() { out.setText("已有完整模块，直接安装…"); } });
                     } else {
                         Installer.cancelled = false;
-                        Installer.downloadResume(iUrl, dest, new Installer.Progress() {
+                        final long t0 = System.currentTimeMillis();
+                        final long d0 = dest.exists() ? dest.length() : 0;
+                        Installer.downloadFallback(iUrl, iUrl2, dest, new Installer.Progress() {
                             public void onProgress(final int pct, final long done, final long total) {
+                                final long el = Math.max(1, System.currentTimeMillis() - t0);
+                                final long speed = (done - d0) * 1000L / el;      // 字节/秒
                                 ui.post(new Runnable() {
                                     public void run() {
+                                        String sp = speed > 0 ? String.format(" · %.1f MB/s", speed / 1048576.0) : "";
+                                        String left = "";
+                                        if (pct >= 0 && speed > 65536) {
+                                            long sec = (total - done) / speed;
+                                            left = sec >= 60 ? " · 剩 " + (sec / 60) + " 分 " + (sec % 60) + " 秒"
+                                                    : " · 剩 " + sec + " 秒";
+                                        }
                                         if (pct >= 0) {
                                             bar.setProgress(pct);
-                                            out.setText("下载 " + iName + " " + pct + "%   （" + (done / 1048576) + " / " + (total / 1048576) + " MB）\n断网会自动续传，不用重下");
+                                            out.setText("下载 " + iName + " " + pct + "%   （" + (done / 1048576) + " / " + (total / 1048576) + " MB）"
+                                                    + sp + left + "\n断网会自动续传，不用重下");
+                                            notifyProgress(pct, iName);
                                         } else {
-                                            out.setText("下载系统模块 " + (done / 1048576) + " MB\n断网会自动续传，不用重下");
+                                            out.setText("下载系统模块 " + (done / 1048576) + " MB" + sp + "\n断网会自动续传，不用重下");
                                         }
                                     }
                                 });
                             }
                             public void onLog(String msg) {}
                         });
-                        if (!Installer.isZip(dest)) throw new Exception("下载的文件不完整");
+                        if (!Installer.isZipComplete(dest)) throw new Exception("下载的文件不完整");
                     }
                     ui.post(new Runnable() {
                         public void run() { out.setText("下载完成，正在安装到系统…"); }
@@ -512,6 +579,7 @@ public class MainActivity extends Activity {
                                     + "\n\n" + (ok ? "重启手机就能看到金龙开机画面和 SXOS1 系统。不想要了就点下面「③ 一键还原」。"
                                     : "可能在手机上弹出了 root 授权框，点「允许」后重试。"));
                             bar.setVisibility(View.GONE);
+                            clearProgress();
                             resetInstallButton(btn, "重新安装", out, bar);
                             if (ok) addRebootButton(out);
                             buildHomeTail();
@@ -525,12 +593,39 @@ public class MainActivity extends Activity {
                             out.setText(cancel ? "已取消。已下载的部分会保留，下次接着下。"
                                     : "✗ 下载失败：" + e.getMessage() + "\n换个网络再点一次，会从断点续传。");
                             bar.setVisibility(View.GONE);
+                            clearProgress();
                             resetInstallButton(btn, "一键安装（需 root）", out, bar);
                         }
                     });
                 }
             }
         }).start();
+    }
+
+    void notifyProgress(int pct, String name) {
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            String ch = CH_ID;
+            if (Build.VERSION.SDK_INT >= 26) {
+                NotificationChannel c = new NotificationChannel(ch, "下载", NotificationManager.IMPORTANCE_LOW);
+                nm.createNotificationChannel(c);
+            }
+            Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(this, ch) : new Notification.Builder(this);
+            b.setSmallIcon(android.R.drawable.stat_sys_download);
+            b.setContentTitle("SXOS1 正在下载 " + name);
+            if (pct >= 0) { b.setProgress(100, pct, false); b.setContentText(pct + "%（切到别的界面也会继续下）"); }
+            else { b.setProgress(0, 0, true); b.setContentText("下载中…"); }
+            b.setOngoing(true);
+            b.setAutoCancel(false);
+            nm.notify(7, b.build());
+        } catch (Throwable ignore) {}
+    }
+
+    void clearProgress() {
+        try {
+            ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(7);
+        } catch (Throwable ignore) {}
     }
 
     void resetInstallButton(final Button btn, final String text, final TextView out, final ProgressBar bar) {
@@ -542,6 +637,18 @@ public class MainActivity extends Activity {
     }
 
     void buildHomeTail() {}
+
+    void askReboot(String title, String msg) {
+        final AlertDialog d = new AlertDialog.Builder(MainActivity.this)
+                .setTitle(title)
+                .setMessage(msg)
+                .setNegativeButton("稍后自己重启", null)
+                .setPositiveButton("立即重启", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface dd, int w) { Installer.reboot(); }
+                })
+                .create();
+        d.show();
+    }
 
     void addRebootButton(TextView out) {
         ViewGroup parent = (ViewGroup) out.getParent();
@@ -587,6 +694,7 @@ public class MainActivity extends Activity {
                         out.setTextColor(gone ? GREEN : ORANGE);
                         out.setText(gone ? "✓ 已标记卸载，重启后 SXOS1 系统层就消失，手机回到原样。"
                                 : ("卸载返回：" + msg.trim() + "\n可能需要在手机上允许 root 后重试。"));
+                        if (gone) askReboot("现在重启让卸载生效？", "重启后金龙开机、SXOS1 品牌、Winlator 入口全部消失，安卓回到原厂状态。");
                     }
                 });
             }
@@ -724,7 +832,30 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    /** 有没有「安装未知应用」权限 */
+    boolean canInstallApk() {
+        try {
+            if (Build.VERSION.SDK_INT >= 26) return getPackageManager().canRequestPackageInstalls();
+        } catch (Throwable ignore) {}
+        return true;
+    }
+
+    void gotoInstallPerm() {
+        try {
+            Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Throwable t) {
+            try { startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS)); } catch (Throwable ignore) {}
+        }
+    }
+
     void installApk(File f) {
+        if (!canInstallApk()) {
+            toast("请先允许「安装未知应用」，回来后重试");
+            gotoInstallPerm();
+            return;
+        }
         try {
             PackageInstaller pi = getPackageManager().getPackageInstaller();
             PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(
@@ -740,13 +871,57 @@ public class MainActivity extends Activity {
             session.fsync(os);
             os.close();
             in.close();
+
             Intent i = new Intent(this, InstallReceiver.class).setPackage(getPackageName());
-            int flags = Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT
-                    : PendingIntent.FLAG_UPDATE_CURRENT;
+            // 关键修复：S 及以上必须用 MUTABLE，否则系统塞不进确认安装的 Intent，界面永远不弹
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
+            else if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
             PendingIntent pit = PendingIntent.getBroadcast(this, id, i, flags);
             session.commit(pit.getIntentSender());
+            toast("正在调起安装界面…");
         } catch (Throwable t) {
-            open(Installer.WINLATOR_URL);
+            fallbackInstall(f);
+        }
+    }
+
+    /** 备用路：复制到「下载」目录，用系统方式打开，走标准安装器 */
+    void fallbackInstall(File src) {
+        try {
+            Uri uri;
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues cv = new ContentValues();
+                cv.put(MediaStore.MediaColumns.DISPLAY_NAME, "SXOS1安装包.apk");
+                cv.put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive");
+                cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                OutputStream os = getContentResolver().openOutputStream(uri);
+                FileInputStream in = new FileInputStream(src);
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                os.close();
+                in.close();
+            } else {
+                File dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                if (!dl.exists()) dl.mkdirs();
+                File out = new File(dl, "SXOS1安装包.apk");
+                FileInputStream in = new FileInputStream(src);
+                FileOutputStream os = new FileOutputStream(out);
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                os.close();
+                in.close();
+                toast("已存到 下载/SXOS1安装包.apk，请手动点开安装");
+                return;
+            }
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Throwable t) {
+            toast("安装器没起来，文件在：Android/data/com.sxos1.tool/files/dl/");
         }
     }
 
@@ -758,7 +933,17 @@ public class MainActivity extends Activity {
                 if (conf != null) {
                     conf.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     c.startActivity(conf);
+                } else {
+                    Toast.makeText(c, "系统没给安装界面，请允许「安装未知应用」后重试", Toast.LENGTH_LONG).show();
                 }
+            } else if (st == PackageInstaller.STATUS_FAILURE
+                    || st == PackageInstaller.STATUS_FAILURE_ABORTED
+                    || st == PackageInstaller.STATUS_FAILURE_BLOCKED
+                    || st == PackageInstaller.STATUS_FAILURE_CONFLICT
+                    || st == PackageInstaller.STATUS_FAILURE_INVALID
+                    || st == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE
+                    || st == PackageInstaller.STATUS_FAILURE_STORAGE) {
+                Toast.makeText(c, "安装被系统拦下，请检查「安装未知应用」权限", Toast.LENGTH_LONG).show();
             }
         }
     }

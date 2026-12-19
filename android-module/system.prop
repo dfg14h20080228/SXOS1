@@ -1,0 +1,4 @@
+# SXOS1 品牌标识（只在开机时覆盖属性，不改系统分区）
+ro.product.model=SXOS1
+ro.product.brand=SXOS1
+ro.product.manufacturer=SXOS1

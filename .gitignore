@@ -1,0 +1,12 @@
+out/
+build/
+*.iso
+*.elf
+*.apk
+*.zip
+*.ppm
+*.keystore
+*.bin
+sdk/
+gsi.img*
+.DS_Store

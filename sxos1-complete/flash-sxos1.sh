@@ -99,7 +99,39 @@ else
   say "清空 data 并重启"
   fastboot -w || fastboot erase userdata
 fi
+# 清 metadata 分区：换系统后旧的加密/元数据会让开机卡 logo，这一步很多人漏
+fastboot erase metadata >/dev/null 2>&1 && say "已清 metadata"
+
 fastboot reboot
-say "完成。首次开机 3~8 分钟（重建缓存，会黑屏/转圈，别断电）。"
-say "进系统后：应用列表 → Winlator → 新建容器 → 装 exe；apk 直接点开装。"
-say "哪一步报错，把那几行输出发我。"
+say "已重启。首次开机 3~8 分钟（重建缓存，会黑屏/转圈，别断电）。"
+
+# ── 9. 开机后自动体检（不用你再敲命令）──────────────────
+say "等手机开机并连上 adb（最多 8 分钟）…"
+BOOTED=0
+for i in $(seq 1 96); do
+  if command -v adb >/dev/null 2>&1 && adb devices 2>/dev/null | grep -qw device; then BOOTED=1; break; fi
+  sleep 5
+done
+if [ "$BOOTED" = "1" ]; then
+  sleep 20
+  ID=$(adb shell getprop ro.build.display.id 2>/dev/null | tr -d '\r')
+  SDK=$(adb shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r')
+  echo
+  if echo "$ID" | grep -q SXOS1; then
+    ok "刷机成功：$ID（SDK $SDK）"
+  else
+    say "当前系统标识是「$ID」—— 说明还在原厂系统上（可能 A/B 槽位没切，或刷的是另一个槽）"
+  fi
+  say "跑一次完整体检："
+  adb shell sh /system/etc/sxos1/check.sh 2>/dev/null || \
+    say "（check.sh 跑不起来，说明镜像没进去；把上面的输出发我）"
+  echo
+  say "体检结论在最后一行。全绿就可以用了："
+  say "  装 apk → 文件管理器点开即可"
+  say "  开电脑软件 → Winlator → + → x86_64/Win10/1280x720/512MB → 到 /sdcard/SXOS1/PCSoftware 双击 exe"
+  say "  教程在手机里：/sdcard/SXOS1/装电脑软件教程.txt"
+else
+  say "没等到 adb（可能没开 USB 调试，或还在开机）。开机后手动跑："
+  say "  adb shell sh /system/etc/sxos1/check.sh"
+fi
+printf '\033[1;36m[SXOS1]\033[0m 哪一步报错，把那几行输出发我。\n'

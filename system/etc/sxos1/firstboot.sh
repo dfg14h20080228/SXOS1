@@ -11,6 +11,7 @@ mkdir -p /sdcard/SXOS1/PCSoftware 2>/dev/null
 [ -f /sdcard/SXOS1/使用说明.txt ] || cp /system/etc/sxos1/readme.txt /sdcard/SXOS1/使用说明.txt 2>/dev/null
 [ -f /sdcard/SXOS1/PCSoftware/放这里.txt ] || cp /system/etc/sxos1/PCSoftware-放这里.txt /sdcard/SXOS1/PCSoftware/放这里.txt 2>/dev/null
 cp /system/etc/sxos1/check.sh /sdcard/SXOS1/自检.sh 2>/dev/null
+cp /system/etc/sxos1/装电脑软件教程.txt /sdcard/SXOS1/装电脑软件教程.txt 2>/dev/null
 chmod 0755 /sdcard/SXOS1/自检.sh 2>/dev/null
 log "投放目录 /sdcard/SXOS1/PCSoftware 就绪"
 

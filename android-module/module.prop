@@ -1,6 +1,6 @@
 id=sxos1system
-name=SXOS1 系统层（金龙开机 + SXOS1 品牌 + Win 兼容层）
-version=v2.0
-versionCode=2
+name=SXOS1 系统层（金龙开机 + SXOS1 品牌 + Win 兼容层 + 性能调优）
+version=v2.1
+versionCode=3
 author=张师傅 · SXOS1
-description=把安卓刷成 SXOS1：金龙开机画面、设置里机型号显示 SXOS1、预装 Winlator（安卓上跑 Windows 程序）。系统分区零改动，卸载模块即全部还原。
+description=把安卓刷成 SXOS1：金龙开机画面、设置里机型号显示 SXOS1、预装 Winlator（安卓上跑 Windows 程序），并带一套保守的系统调优（I/O 预读、日志降噪、内存参数、动画缩放）。系统分区零改动，卸载模块即全部还原。

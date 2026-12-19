@@ -1,4 +1,22 @@
-# SXOS1 品牌标识（只在开机时覆盖属性，不改系统分区）
+# SXOS1 品牌标识 + 保守性能属性（Magisk resetprop 生效，不改分区）
 ro.product.model=SXOS1
 ro.product.brand=SXOS1
 ro.product.manufacturer=SXOS1
+
+# ---- 渲染与触摸跟手 ----
+# 减少合成器排队等待，滑动/切换动画更跟手（AOSP 自带开关，风险低）
+debug.sf.latch_unsignaled=1
+# 界面强制硬件加速
+persist.sys.ui.hw=1
+
+# ---- 内存 ----
+# 允许系统回收可丢弃的图片缓存，前台吃紧时后台让内存
+persist.sys.purgeable_assets=1
+# 明确不是低内存设备，避免系统提前杀后台应用
+ro.config.low_ram=false
+
+# ---- 日志降噪 ----
+# 日志缓冲区调小，减少闪存写入与 IO 抢占
+persist.logd.size=256K
+persist.logd.size.crash=256K
+persist.logd.size.system=256K

@@ -2,6 +2,8 @@
 
 一个**从零自己写的手机系统**：自制 x86 / ARM64 内核 + 安卓系统层（金龙开机 + SXOS1 品牌 + Winlator）+ 一键安装 APK。
 
+> 系统层 v2.1 起自带一套**保守性能调优**（I/O 预读、内存参数、日志降噪、动画 0.5x，可一键关闭）；刷机脚本 v3 修了刷 GSI 最常见的卡开机 logo 问题（AVB 未关）和分块刷写。详见 [docs/性能优化.md](docs/性能优化.md) 与 [docs/Winlator性能设置.md](docs/Winlator性能设置.md)。
+
 > 作者：张师傅 · 杨凌同城水电维修
 > 说明：这不是 Linux 发行版打包，内核是自己写的（GRUB Multiboot 引导、32 位保护模式直接操纵帧缓冲；ARM64 版走 EL1 + PL011 + 半主机落盘）。
 
@@ -35,6 +37,32 @@ docs/              原理、构建、刷机、边界说明
 ---
 
 > 📖 **第一次用先看 [使用说明书.md](使用说明书.md)** —— 按你的手机情况选路线，装、刷、还原、常见问题全在里面。
+
+---
+
+## 刷机包 v3 + 系统层 v2.1（这一版才真的能刷进去）
+
+**刷机脚本 v3 改的六件事**
+
+1. 刷前读电量，低于 25% 直接劝退（刷一半没电最伤）
+2. 刷 vbmeta 时带 `--disable-verity --disable-verification`——GSI 卡在开机 logo 的**首要原因**就是 AVB 校验没过
+3. `fastboot -S 64M` 分块刷写，避免大镜像报 `data too large` 或卡死
+4. 自动删 `product_a` / `product` 逻辑分区，解决"空间不足刷不进"
+5. 自动读 `current-slot`，A/B 机型不再刷错槽位
+6. 失败按报错分因提示（未解锁 / 线材 / A-only 镜像 / 空间不足），不丢一句"失败了"就走
+
+**系统层 v2.1 的性能调优**（只动运行时参数，卸载即还原）
+
+| 层 | 做了什么 |
+|---|---|
+| 内存 | `vm.swappiness=100`、`vfs_cache_pressure=60`、脏页阈值压低 |
+| 存储 | 块设备 `read_ahead_kb=1024` |
+| 日志 | `kernel.printk` 只留警告、logd 缓冲 256K |
+| 观感 | 三级动画缩放 0.5x（卸载自动还原 1.0） |
+| 图形 | `debug.sf.latch_unsignaled=1`、界面强制硬件加速 |
+
+关掉调优：`su -c "touch /data/adb/modules/sxos1system/no_tuning"` 后重启。
+看生效情况：`su -c "cat /data/local/tmp/sxos1_tuning.log"`。
 
 ---
 
@@ -120,6 +148,7 @@ GPL-3.0，见 `LICENSE`。（模块目录内沿用 Magisk 模块模板的 GPL-3 
 | 文件 | 地址 |
 |---|---|
 | 安装助手 APK（v1.8.2，153 KB） | https://github.com/dfg14h20080228/SXOS1/releases/latest/download/SXOS1.apk |
+| 刷机脚本包 v3（10 KB，含两个 .bat 与文档） | https://github.com/dfg14h20080228/SXOS1/releases/latest/download/SXOS1-scripts-v3.zip |
 | 系统层·精简版（8 MB，金龙开机+改名） | https://github.com/dfg14h20080228/SXOS1/releases/latest/download/SXOS1-lite-module.zip |
 | 系统层·完整版（158 MB，含 Winlator） | https://github.com/dfg14h20080228/SXOS1/releases/latest/download/SXOS1-full-module.zip |
 | 全部版本页 | https://github.com/dfg14h20080228/SXOS1/releases |

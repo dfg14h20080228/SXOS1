@@ -38,6 +38,17 @@ docs/              原理、构建、刷机、边界说明
 
 ---
 
+## 安装助手 v1.8.2 优化
+
+- **安装前预检**：先看有没有网、存储够不够（不足直接告诉你差多少），不再白等一次失败
+- **更新包校验**：下载完核对包名 + 版本号，下到网页、半截包、别人的包一律拦下并删除
+- **更新源双保险**：主源（在线更新页）挂了自动切 GitHub 官方发布读版本
+- **崩溃自动记日志**：写到 `Android/data/com.sxos1.tool/files/log/crash.txt`，出问题发我就能定位
+- **深色状态栏/导航栏**统一成 App 底色，不再出现白条
+- **内存判断更实**：≥6 GB 才提示“够跑 Winlator”，3-6 GB 明确说“够装系统层、跑 Win 偏紧”
+
+---
+
 ## 安装助手 v1.8.1 修复
 
 - 「检查更新」检测到新版却**看不到下载按钮**：更新按钮改为卡片里常驻，检测到新版即显示
@@ -108,10 +119,10 @@ GPL-3.0，见 `LICENSE`。（模块目录内沿用 Magisk 模块模板的 GPL-3 
 
 | 文件 | 地址 |
 |---|---|
-| 安装助手 APK（v1.8.1，149 KB） | https://github.com/dfg14h20080228/SXOS1/releases/latest/download/SXOS1.apk |
+| 安装助手 APK（v1.8.2，153 KB） | https://github.com/dfg14h20080228/SXOS1/releases/latest/download/SXOS1.apk |
 | 系统层·精简版（8 MB，金龙开机+改名） | https://github.com/dfg14h20080228/SXOS1/releases/latest/download/SXOS1-lite-module.zip |
 | 系统层·完整版（158 MB，含 Winlator） | https://github.com/dfg14h20080228/SXOS1/releases/latest/download/SXOS1-full-module.zip |
 | 全部版本页 | https://github.com/dfg14h20080228/SXOS1/releases |
 | 源码仓库 | https://github.com/dfg14h20080228/SXOS1 |
 
-仓库内 `release/SXOS1安装助手-v1.8.1.apk` 也可直接点开下载；完整一键刷机包（1.1G，含 GSI 镜像）体积超出 GitHub 单文件限制，走网盘/本地分发。
+仓库内 `release/SXOS1安装助手-v1.8.2.apk` 也可直接点开下载；完整一键刷机包（1.1G，含 GSI 镜像）体积超出 GitHub 单文件限制，走网盘/本地分发。

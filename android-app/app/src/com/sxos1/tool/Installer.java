@@ -26,7 +26,10 @@ public class Installer {
     public static final String MODULE_URL_LITE_BACKUP = "https://aka.doubaocdn.com/s/vswMlHGNYV";
     /** 固定更新源（豆包应用页，链接不变，后台可改内容） */
     public static final String UPDATE_URL = "https://4mjk1jfnym62a.doubao.link/app/app_17m9hkv3e0t/";
-    public static final String WINLATOR_URL = "https://gh-proxy.com/https://github.com/brunodev85/winlator/releases/download/v11.3.0/Winlator_11.3.apk";
+    public static final String WINLATOR_URL = "https://github.com/brunodev85/winlator/releases/download/v11.3.0/Winlator_11.3.apk";
+    public static final String WINLATOR_URL_BACKUP = "https://gh-proxy.com/https://github.com/brunodev85/winlator/releases/download/v11.3.0/Winlator_11.3.apk";
+    /** 更新检查备用源：GitHub 最新发布（主源页面挂掉时用） */
+    public static final String GITHUB_API_LATEST = "https://api.github.com/repos/dfg14h20080228/SXOS1/releases/latest";
     public static final String PKG_URL = "https://aka.doubaocdn.com/s/1PctytHPg4";
     public static final String MODULE_ID = "sxos1system";
 
@@ -131,6 +134,62 @@ public class Installer {
         u.url = o.optString("url", "");
         u.note = o.optString("note", "");
         u.size = o.optString("size", "");
+        return u;
+    }
+
+    /** 有网吗（不区分 WiFi/移动数据） */
+    public static boolean netOk(Context ctx) {
+        try {
+            android.net.ConnectivityManager cm =
+                    (android.net.ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return true;
+            android.net.NetworkInfo ni = cm.getActiveNetworkInfo();
+            return ni != null && ni.isConnected();
+        } catch (Throwable t) {
+            return true;                       // 读不到就别拦人
+        }
+    }
+
+    /** 目录所在分区剩余空间（MB） */
+    public static long freeMb(File dir) {
+        try {
+            while (dir != null && !dir.exists()) dir = dir.getParentFile();
+            return dir == null ? -1 : dir.getUsableSpace() / (1024L * 1024L);
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    /** 校验下载下来的 APK：必须是本 App 的包，且版本号比当前高 */
+    public static String verifyApk(Context ctx, File apk, int myCode) {
+        try {
+            android.content.pm.PackageInfo pi = ctx.getPackageManager()
+                    .getPackageArchiveInfo(apk.getAbsolutePath(), 0);
+            if (pi == null) return "文件不是有效的 APK（可能下到的是网页或半截包）";
+            if (!ctx.getPackageName().equals(pi.packageName)) return "包名不对（" + pi.packageName + "），不是 SXOS1 安装助手";
+            if (pi.versionCode <= myCode) return "版本号没变（v" + pi.versionName + "），可能还是旧包";
+            return "";
+        } catch (Throwable t) {
+            return "APK 解析失败：" + t.getMessage();
+        }
+    }
+
+    /** 备用更新源：读 GitHub 最新发布的 tag */
+    public static UpdateInfo checkUpdateGitHub() throws Exception {
+        String json = httpGet(GITHUB_API_LATEST);
+        JSONObject o = new JSONObject(json);
+        String tag = o.optString("tag_name", "").trim();
+        if (tag.length() == 0) throw new Exception("GitHub 没返回版本号");
+        String name = tag.startsWith("v") ? tag.substring(1) : tag;
+        String code = name.replace(".", "");
+        if (code.length() > 4) code = code.substring(0, 4);
+        UpdateInfo u = new UpdateInfo();
+        try { u.code = Integer.parseInt(code); } catch (Throwable t) { u.code = 0; }
+        u.name = name;
+        String assets = o.optString("assets_url", "");
+        u.url = "https://github.com/dfg14h20080228/SXOS1/releases/download/" + tag + "/SXOS1.apk";
+        u.note = "（备用源 GitHub）" + (assets.length() > 0 ? "从官方发布下载" : "");
+        u.size = "";
         return u;
     }
 

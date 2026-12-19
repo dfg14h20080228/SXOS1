@@ -130,7 +130,7 @@ public class Checker {
 
         long mem = memTotalMB();
         String memShow = mem > 0
-                ? (mem / 1024) + "." + ((mem % 1024) * 10 / 1024) + " GB" + (mem >= 3000 ? "（够用 ✓）" : (mem >= 2000 ? "（偏紧）" : "（太小）"))
+                ? (mem / 1024) + "." + ((mem % 1024) * 10 / 1024) + " GB" + (mem >= 6000 ? "（够跑 Winlator ✓）" : (mem >= 3000 ? "（够装系统层，跑 Win 偏紧）" : "（偏小）"))
                 : "读取不到";
         r.rows.add(new Row("运行内存", memShow, mem >= 3000 ? 1 : (mem >= 2000 ? 2 : 3)));
 

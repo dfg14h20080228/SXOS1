@@ -69,8 +69,8 @@ public class MainActivity extends Activity {
     String iName = "SXOS1-精简版.zip";
     long iMin = 6L * 1024 * 1024;
     static final int REQ_SAVE = 1001;
-    static final int MY_CODE = 9;
-    static final String MY_NAME = "1.8.1";
+    static final int MY_CODE = 10;
+    static final String MY_NAME = "1.8.2";
     static final String CH_ID = "dl";
 
     @Override
@@ -79,6 +79,11 @@ public class MainActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(BG);
         setContentView(root);
+        try {
+            getWindow().setStatusBarColor(BG);
+            getWindow().setNavigationBarColor(BG);
+        } catch (Throwable ignore) {}
+        installCrashHandler();
 
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -322,7 +327,7 @@ public class MainActivity extends Activity {
         content.addView(c4, cardLp());
 
         TextView foot = new TextView(this);
-        foot.setText("版本 1.8.1 · 杨凌同城水电维修 专用\n只读检测，不改系统分区；模块可随时卸载还原");
+        foot.setText("版本 1.8.2 · 杨凌同城水电维修 专用\n只读检测，不改系统分区；模块可随时卸载还原");
         foot.setTextColor(0xFF55555E);
         foot.setTextSize(11);
         foot.setLineSpacing(dp(3), 1f);
@@ -543,7 +548,32 @@ public class MainActivity extends Activity {
                         out.setText("✓ 已 root" + (magisk ? "，Magisk 正常" : "（未检测到 magisk 命令，仍尝试安装）") + "\n准备下载系统模块…");
                     }
                 });
+                if (!Installer.netOk(MainActivity.this)) {
+                    ui.post(new Runnable() {
+                        public void run() {
+                            out.setTextColor(RED);
+                            out.setText("✗ 手机现在没有网络。\n连上 WiFi 或打开移动数据，再点一次即可（已下载的部分会接着下）。");
+                            resetInstallButton(btn, "一键安装（需 root）", out, bar);
+                            bar.setVisibility(View.GONE);
+                        }
+                    });
+                    return;
+                }
                 final File dest = Installer.targetFile(MainActivity.this, iName);
+                long need = iMin + 40L * 1024 * 1024;          // 包大小 + 解压/安装余量
+                long free = Installer.freeMb(MainActivity.this.getExternalFilesDir("dl"));
+                if (free >= 0 && free * 1024 * 1024 < need) {
+                    final long ff = free;
+                    ui.post(new Runnable() {
+                        public void run() {
+                            out.setTextColor(ORANGE);
+                            out.setText("⚠ 手机存储不太够：当前可用约 " + ff + " MB，这次至少要留 300 MB（下载包 + 安装临时空间）。\n清一点空间再试。");
+                            resetInstallButton(btn, "一键安装（需 root）", out, bar);
+                            bar.setVisibility(View.GONE);
+                        }
+                    });
+                    return;
+                }
                 try {
                     if (dest.exists() && Installer.isZipComplete(dest) && dest.length() > iMin) {
                         ui.post(new Runnable() { public void run() { out.setText("已有完整模块，直接安装…"); } });
@@ -650,6 +680,29 @@ public class MainActivity extends Activity {
 
     void buildHomeTail() {}
 
+    /** 崩溃时把堆栈写到 Android/data/com.sxos1.tool/files/log/crash.txt，方便发给我排查 */
+    void installCrashHandler() {
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            public void uncaughtException(Thread t, Throwable e) {
+                try {
+                    File dir = new File(getExternalFilesDir(null), "log");
+                    if (!dir.exists()) dir.mkdirs();
+                    File f = new File(dir, "crash.txt");
+                    FileOutputStream fos = new FileOutputStream(f, true);
+                    String head = "\n===== " + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",
+                            java.util.Locale.CHINA).format(new java.util.Date()) + " (v" + MY_NAME + ") =====\n";
+                    fos.write(head.getBytes("UTF-8"));
+                    java.io.PrintWriter pw = new java.io.PrintWriter(new java.io.OutputStreamWriter(fos, "UTF-8"));
+                    e.printStackTrace(pw);
+                    pw.flush();
+                    fos.close();
+                } catch (Throwable ignore) {}
+                if (prev != null) prev.uncaughtException(t, e);
+            }
+        });
+    }
+
     void askReboot(String title, String msg) {
         final AlertDialog d = new AlertDialog.Builder(MainActivity.this)
                 .setTitle(title)
@@ -723,7 +776,16 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    final Installer.UpdateInfo u = Installer.checkUpdate();
+                    Installer.UpdateInfo info;
+                    try {
+                        info = Installer.checkUpdate();
+                    } catch (Exception e1) {
+                        ui.post(new Runnable() {
+                            public void run() { out.setText("主更新源没通，正在试 GitHub 备用源…"); }
+                        });
+                        info = Installer.checkUpdateGitHub();
+                    }
+                    final Installer.UpdateInfo u = info;
                     ui.post(new Runnable() {
                         public void run() {
                             btn.setEnabled(true);
@@ -783,9 +845,14 @@ public class MainActivity extends Activity {
                         }
                         public void onLog(String msg) {}
                     });
+                    final String bad = Installer.verifyApk(MainActivity.this, f, MY_CODE);
+                    if (bad.length() > 0) {
+                        try { f.delete(); } catch (Throwable ignore) {}
+                        throw new Exception(bad);
+                    }
                     ui.post(new Runnable() {
                         public void run() {
-                            out.setText("下载完成，弹出安装界面…");
+                            out.setText("下载完成并校验通过，弹出安装界面…");
                             installApk(f);
                         }
                     });

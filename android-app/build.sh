@@ -16,7 +16,7 @@ $BT/aapt2 link -o build/base.apk \
   --manifest app/AndroidManifest.xml \
   --java build/gen \
   --min-sdk-version 21 --target-sdk-version 33 \
-  --version-code 9 --version-name 1.8.1 \
+  --version-code 10 --version-name 1.8.2 \
   build/res.zip
 
 echo "[3/7] javac"

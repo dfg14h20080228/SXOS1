@@ -53,8 +53,12 @@ AS=$(settings get global window_animation_scale 2>/dev/null)
 
 # 9 屏幕 / 空间
 HZ=$(dumpsys display 2>/dev/null | grep -o "fps=[0-9.]*" | head -1 | cut -d= -f2)
-[ -n "$HZ" ] && ok "屏幕刷新率：${HZ} Hz" || wn "刷新率读不到"
+[ -z "$HZ" ] && HZ=$(dumpsys SurfaceFlinger 2>/dev/null | grep -m1 -o "[0-9][0-9.]* fps" | cut -d' ' -f1)
+[ -z "$HZ" ] && HZ=$(cat /sys/class/graphics/fb0/modes 2>/dev/null | grep -o "p[0-9]*$" | tr -d p | head -1)
+[ -z "$HZ" ] && HZ=$(dumpsys display 2>/dev/null | grep -m1 -o "refreshRate=[0-9.]*" | cut -d= -f2)
+[ -n "$HZ" ] && ok "屏幕刷新率：${HZ} Hz" || wn "刷新率读不到（不影响使用）"
 FREE=$(df /data 2>/dev/null | tail -1 | awk '{print $4}')
+case "$FREE" in ''|*[!0-9]*) FREE=$(df / 2>/dev/null | tail -1 | awk '{print $4}');; esac
 [ -n "$FREE" ] && ok "可用空间：$((FREE/1024/1024)) GB" || wn "空间读不到"
 
 # 10 三件套（能不能装 apk）
@@ -82,6 +86,7 @@ SIG=$(dumpsys package com.winlator 2>/dev/null | grep -m1 -o "signatures=\[[0-9a
 [ -n "$SIG" ] && ok "Winlator 签名指纹：${SIG:0:16}…" || wn "读不到 Winlator 签名"
 # 14 容器空间（Winlator 解压根系统要 ~2GB）
 DF=$(df /data 2>/dev/null | tail -1 | awk '{print $4}')
+case "$DF" in ''|*[!0-9]*) DF="";; esac
 if [ -n "$DF" ] && [ "$DF" -lt 2097152 ] 2>/dev/null; then
   no "data 剩余不足 2GB，Winlator 解压根系统会失败"
 else
@@ -91,7 +96,7 @@ fi
 
 # 15 中文字体与一键修中文（Wine 没字体会全方块）
 if [ -f /sdcard/SXOS1/Fonts/NotoSansSC-Regular.ttf ]; then
-  FSZ=$(ls -l /sdcard/SXOS1/Fonts/NotoSansSC-Regular.ttf 2>/dev/null | awk '{print $4}')
+  FSZ=$(wc -c < /sdcard/SXOS1/Fonts/NotoSansSC-Regular.ttf 2>/dev/null | tr -d ' ')
   if [ "${FSZ:-0}" -gt 10000000 ] 2>/dev/null; then
     ok "中文字体在位（$((FSZ/1024/1024)) MB）"
   else
@@ -111,6 +116,13 @@ done
 # 17 助手自己的全盘访问（决定「⑤ 修中文方块」能不能直接用）
 AO2=$(appops get com.sxos1.check MANAGE_EXTERNAL_STORAGE 2>/dev/null)
 echo "$AO2" | grep -q allow && ok "SXOS1 助手 全盘访问：已允许" || wn "SXOS1 助手 全盘访问：未允许（可 adb shell appops set com.sxos1.check MANAGE_EXTERNAL_STORAGE allow）"
+
+# 18 /sdcard 真能写吗（前面建了目录不代表能落盘）
+if touch /sdcard/SXOS1/.w 2>/dev/null; then
+  rm -f /sdcard/SXOS1/.w 2>/dev/null; ok "/sdcard 可写"
+else
+  no "/sdcard 不可写（存储没挂载 / 权限模型异常）"
+fi
 
 echo "-----"
 echo "通过 $pass 项 / 警告 $warn 项 / 不通过 $fail 项"

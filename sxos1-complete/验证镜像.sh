@@ -79,6 +79,21 @@ h "7. 助手 App"
 A=$(debugfs -R "stat /system/app/SXOS1Check/SXOS1Check.apk" "$TMP/i.img" 2>/dev/null | sed -n 's/.*Size: *\([0-9][0-9]*\).*/\1/p' | head -1)
 [ "${A:-0}" -gt 10000 ] && ok "SXOS1 助手在位（$A 字节）" || no "助手 App 不在"
 
+
+h "6.6 脚本能不能在安卓上真跑（这几条是 r17 修掉的坑）"
+debugfs -R "cat /system/etc/sxos1/check.sh" "$TMP/i.img" 2>/dev/null | grep -q "wc -c < /sdcard" \
+  && ok "体检脚本取文件大小用 wc -c（不再用 ls -l 第4列，那是组名）" \
+  || no "体检脚本还在按 ls -l 列号取大小，会误报字体缺失"
+debugfs -R "cat /system/etc/sxos1/firstboot.sh" "$TMP/i.img" 2>/dev/null | grep -q "wait_sdcard" \
+  && ok "开机脚本有 /sdcard 就绪重试（boot_completed 时存储可能还没挂）" \
+  || no "开机脚本没重试，个别机型首次开机投放目录会建不出来"
+debugfs -R "cat /system/etc/sxos1/firstboot.sh" "$TMP/i.img" 2>/dev/null | grep -q "com.sxos1.check MANAGE_EXTERNAL_STORAGE" \
+  && ok "开机脚本给助手自己开了全盘访问（修中文要写 /sdcard）" \
+  || no "助手没全盘访问，点「修中文方块」会失败"
+debugfs -R "cat /system/etc/sxos1/check.sh" "$TMP/i.img" 2>/dev/null | grep -q "sdcard 可写" \
+  && ok "体检里带 /sdcard 实写测试" \
+  || no "体检没有写盘测试，目录建了也可能写不进去"
+
 echo
 echo "════════ 结论：通过 $P 项，不通过 $BAD 项 ════════"
 [ "$BAD" -eq 0 ] && echo "这个包是完整的，可以刷。" || echo "有 $BAD 项没过，别刷，把上面 ✗ 的行发我。"

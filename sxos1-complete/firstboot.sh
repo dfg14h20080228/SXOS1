@@ -6,6 +6,32 @@ MARK=/data/local/tmp/sxos1.firstboot.done
 
 log() { echo "[SXOS1] $*"; }
 
+# boot_completed 那一刻外部存储（FUSE）有时还没挂好，等它，最多 30 秒
+wait_sdcard() {
+  i=0
+  while [ $i -lt 15 ]; do
+    if [ -d /sdcard ] && touch /sdcard/.sxos1w 2>/dev/null; then
+      rm -f /sdcard/.sxos1w 2>/dev/null
+      return 0
+    fi
+    i=$((i+1)); sleep 2
+  done
+  return 1
+}
+
+# 包管理器要能应答，否则 pm/appops 全是空响应
+wait_pm() {
+  i=0
+  while [ $i -lt 15 ]; do
+    pm list packages >/dev/null 2>&1 && return 0
+    i=$((i+1)); sleep 2
+  done
+  return 1
+}
+
+wait_sdcard || log "警告：/sdcard 30 秒还没就绪，继续尝试写入"
+wait_pm || log "警告：包管理器无响应，权限授予可能失败"
+
 # 1) 投放目录（用户能直接看到的那个）
 mkdir -p /sdcard/SXOS1/PCSoftware 2>/dev/null
 [ -f /sdcard/SXOS1/使用说明.txt ] || cp /system/etc/sxos1/readme.txt /sdcard/SXOS1/使用说明.txt 2>/dev/null
@@ -13,14 +39,22 @@ mkdir -p /sdcard/SXOS1/PCSoftware 2>/dev/null
 cp /system/etc/sxos1/check.sh /sdcard/SXOS1/自检.sh 2>/dev/null
 cp /system/etc/sxos1/装电脑软件教程.txt /sdcard/SXOS1/装电脑软件教程.txt 2>/dev/null
 chmod 0755 /sdcard/SXOS1/自检.sh 2>/dev/null
-log "投放目录 /sdcard/SXOS1/PCSoftware 就绪"
+if [ -d /sdcard/SXOS1/PCSoftware ]; then
+  log "投放目录 /sdcard/SXOS1/PCSoftware 就绪"
+else
+  log "失败：/sdcard/SXOS1/PCSoftware 没建出来"
+fi
 
 # 1.5) 中文字体 + 一键修中文（Wine 里没字体，中文全是方块）
 mkdir -p /sdcard/SXOS1/Fonts 2>/dev/null
 for f in NotoSansSC-Regular.ttf FixChinese.reg 修中文.reg Fix-Chinese.bat Test-Win.bat; do
   [ -f "/sdcard/SXOS1/Fonts/$f" ] || cp "/system/etc/sxos1/Fonts/$f" "/sdcard/SXOS1/Fonts/$f" 2>/dev/null
 done
-log "Fonts/ 已就绪（双击 Fix-Chinese.bat 修中文方块）"
+if [ -f /sdcard/SXOS1/Fonts/NotoSansSC-Regular.ttf ]; then
+  log "Fonts/ 已就绪（双击 Fix-Chinese.bat 修中文方块）"
+else
+  log "失败：字体没拷到 /sdcard/SXOS1/Fonts"
+fi
 
 # 2) Winlator 全盘访问（这是它能不能读到你 exe 的关键，默认权限不够）
 if pm list packages 2>/dev/null | grep -q com.winlator; then

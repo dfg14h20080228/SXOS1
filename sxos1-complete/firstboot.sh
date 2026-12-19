@@ -85,6 +85,67 @@ settings put global transition_animation_scale 0.5 2>/dev/null
 settings put global animator_duration_scale 0.5 2>/dev/null
 log "系统设置已写入"
 
+# 5) 芯片平台适配：骁龙 / 天玑 走不同参数（r18 新增）
+PLAT=$(getprop ro.board.platform)
+HW=$(getprop ro.hardware)
+EGL=$(getprop ro.hardware.egl)
+GPUV=$(getprop ro.hardware.vulkan)
+SOC="other"; SOCNAME="未知平台"
+case "$PLAT $HW $EGL" in
+  *mt[0-9]*|*MT[0-9]*|*mtk*|*mali*)  SOC="mtk";  SOCNAME="联发科 天玑/Helio";;
+esac
+case "$PLAT $HW $EGL" in
+  *sm[0-9]*|*msm*|*kona*|*lahaina*|*kalama*|*crow*|*pineapple*|*qcom*|*adreno*) SOC="qcom"; SOCNAME="高通 骁龙";;
+esac
+case "$PLAT $HW $EGL" in
+  *exynos*) SOC="exynos"; SOCNAME="三星 Exynos";;
+  *tensor*) SOC="google"; SOCNAME="Google Tensor";;
+esac
+
+log "芯片平台：$SOCNAME（platform=$PLAT hw=$HW egl=$EGL vulkan=$GPUV）"
+
+case "$SOC" in
+  mtk)
+    setprop debug.hwui.renderer skiagl
+    settings put global zram_enabled 1 2>/dev/null
+    settings put global cached_apps_freezer enabled 2>/dev/null
+    log "已套用天玑参数：GLES 渲染 + 后台冻结 + 内存压缩"
+    ;;
+  qcom)
+    # Adreno 的 Vulkan 是强项，渲染器一个字不改；
+    # 但 SurfaceFlinger 这三个开关能实测减少掉帧（合成不平滑的那种顿）
+    setprop debug.sf.latch_unsignaled 1
+    setprop debug.sf.enable_gl_backpressure 1
+    setprop debug.sf.enable_hwc_vds 1
+    settings put global zram_enabled 1 2>/dev/null
+    settings put global cached_apps_freezer enabled 2>/dev/null
+    log "已套用骁龙参数：Adreno 默认渲染 + 三个合成器开关 + 后台冻结 + 内存压缩"
+    ;;
+  *)
+    log "非骁龙/天玑平台（$SOCNAME），用通用参数，不做激进改动"
+    ;;
+esac
+setprop persist.sys.sxos1.soc "$SOC"
+
+# 6) 平台结论写给人看
+{
+  echo "SXOS1 平台适配报告"
+  echo "平台判定：$SOCNAME"
+  echo "ro.board.platform  = $PLAT"
+  echo "ro.hardware        = $HW"
+  echo "ro.hardware.egl    = $EGL"
+  echo "ro.hardware.vulkan = $GPUV"
+  echo "渲染器             = $(getprop debug.hwui.renderer)"
+  echo "内存压缩           = $(settings get global zram_enabled)"
+  if [ -f /sys/class/kgsl/kgsl-3d0/gpu_model ]; then
+    echo "GPU（Adreno 型号） = $(cat /sys/class/kgsl/kgsl-3d0/gpu_model)"
+  elif [ -d /sys/class/kgsl ]; then
+    echo "GPU                = kgsl 在，无型号文件"
+  else
+    echo "GPU                = 非 kgsl 节点"
+  fi
+} > /sdcard/SXOS1/SOC.txt 2>/dev/null && log "平台报告已写 /sdcard/SXOS1/SOC.txt"
+
 setprop persist.sys.sxos1.firstboot ok
 date > "$MARK"
 log "首次配置完成"

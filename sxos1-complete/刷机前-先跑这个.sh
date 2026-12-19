@@ -36,12 +36,23 @@ esac
 say "检查 2/4：能不能装 GSI（Treble）"
 [ "${TREBLE:-}" = "true" ] && ok "Treble 支持：true" || no "Treble 未开启，装不了 GSI（这台不是 GSI 机型）"
 
-say "检查 3/4：版本门槛（镜像 system 必须 ≥ vendor）"
-if [ -n "${VSDK:-}" ] && [ "${VSDK:-0}" -gt 34 ] 2>/dev/null; then
-  no "vendor 是 SDK $VSDK，比 SXOS1 镜像（SDK 34）新 —— 刷了必然起不来"
+say "检查 3/4：版本门槛（vendor 必须正好是 SDK 34）"
+if [ "${VSDK:-0}" -gt 34 ] 2>/dev/null; then
+  no "vendor 是 SDK $VSDK，比镜像（34）新 —— 刷了必然起不来"
+elif [ "${VSDK:-0}" -lt 34 ] 2>/dev/null; then
+  no "vendor 是 SDK $VSDK，比镜像（34）老 —— 骁龙机上这就是卡第一屏的头号原因"
+  say "     两种解法：① 先升到官方 Android 14 再刷；② 告诉我，我给你出 SDK $VSDK 的定制包"
 else
-  ok "vendor SDK ${VSDK:-同 system}，SXOS1（SDK 34）够用"
+  ok "vendor SDK ${VSDK:-同 system}=34，正好对上"
 fi
+
+say "顺手看一眼芯片（决定后面刷法和参数）"
+case "$(getprop ro.board.platform 2>/dev/null)" in
+  mt[0-9]*|MT[0-9]*) ok "芯片：联发科天玑（$(getprop ro.board.platform)）—— 刷机走 lk + 双 disable 路线" ;;
+  sm[0-9]*|msm*|sdm*|kona*|lahaina*|kalama*|crow*|pineapple*)
+      ok "芯片：高通骁龙（$(getprop ro.board.platform)）—— 刷机走 fastbootd 路线" ;;
+  *) wn "芯片判不出（$(getprop ro.board.platform)），刷机脚本会再问你一次" ;;
+esac
 
 say "检查 4/4：能不能解锁 Bootloader（最常卡在这里）"
 case "$(echo "$BRAND $MODEL" | tr 'A-Z' 'a-z')" in

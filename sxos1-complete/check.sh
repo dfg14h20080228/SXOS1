@@ -124,6 +124,29 @@ else
   no "/sdcard 不可写（存储没挂载 / 权限模型异常）"
 fi
 
+# 16.6 骁龙专项（Adreno 型号 / kgsl / SDK 严格对比）
+KGPU=""
+[ -f /sys/class/kgsl/kgsl-3d0/gpu_model ] && KGPU=$(cat /sys/class/kgsl/kgsl-3d0/gpu_model 2>/dev/null)
+if [ -n "$KGPU" ]; then
+  ok "Adreno 型号：$KGPU（kgsl 正常，硬件加速在）"
+  case "$KGPU" in
+    *[Aa]6[0-9][0-9]*|*[Aa]7[0-9][0-9]*)
+      ok "Adreno 6xx/7xx 及以上 —— 可以直接用 Turnip 驱动跑 DXVK，Winlator 里选 Vulkan 更快" ;;
+  esac
+elif [ -d /sys/class/kgsl ]; then
+  wn "有 kgsl 但没型号文件（驱动在，信息不全）"
+else
+  wn "没有 kgsl 节点（非骁龙平台，或 vendor 驱动没起来）"
+fi
+VSDK=$(getprop ro.vendor.build.version.sdk); SSDK=$(getprop ro.build.version.sdk)
+if [ -n "$VSDK" ] && [ -n "$SSDK" ]; then
+  if [ "$VSDK" = "$SSDK" ]; then ok "厂商层 SDK $VSDK = 系统 SDK $SSDK（严丝合缝，这是能起机的关键）"
+  else no "厂商层 SDK $VSDK ≠ 系统 SDK $SSDK —— 刷完大概率卡第一屏，别硬刷"; fi
+fi
+for pr in debug.sf.latch_unsignaled debug.sf.enable_gl_backpressure; do
+  P=$(getprop $pr); [ -n "$P" ] && ok "合成器参数 $pr=$P"
+done
+
 echo "-----"
 echo "通过 $pass 项 / 警告 $warn 项 / 不通过 $fail 项"
 if [ "$fail" -eq 0 ]; then

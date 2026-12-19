@@ -107,6 +107,17 @@ debugfs -R "cat /system/etc/sxos1/check.sh" "$TMP/i.img" 2>/dev/null | grep -q "
 debugfs -R "cat /system/etc/sxos1/check.sh" "$TMP/i.img" 2>/dev/null | grep -q "软件渲染" \
   && ok "GPU 掉到软件渲染会红字报警（卡顿的根因）" || no "没有软件渲染告警"
 
+
+h "6.8 骁龙专项（r19 新增）"
+debugfs -R "cat /system/etc/sxos1/firstboot.sh" "$TMP/i.img" 2>/dev/null | grep -q "debug.sf.latch_unsignaled" \
+  && ok "骁龙合成器开关 latch_unsignaled（减少掉帧）" || no "没给骁龙开合成器优化"
+debugfs -R "cat /system/etc/sxos1/firstboot.sh" "$TMP/i.img" 2>/dev/null | grep -q "kgsl-3d0/gpu_model" \
+  && ok "会读 Adreno 型号（kgsl 节点，骁龙独有）" || no "不读 Adreno 型号"
+debugfs -R "cat /system/etc/sxos1/check.sh" "$TMP/i.img" 2>/dev/null | grep -q "厂商层 SDK" \
+  && ok "体检会严格比对 vendor SDK 与系统 SDK（不等就红字拦）" || no "没有 SDK 严格比对"
+debugfs -R "cat /system/etc/sxos1/check.sh" "$TMP/i.img" 2>/dev/null | grep -q "Adreno 型号" \
+  && ok "体检会报 Adreno 型号并提示 Turnip" || no "体检不报 Adreno"
+
 echo
 echo "════════ 结论：通过 $P 项，不通过 $BAD 项 ════════"
 [ "$BAD" -eq 0 ] && echo "这个包是完整的，可以刷。" || echo "有 $BAD 项没过，别刷，把上面 ✗ 的行发我。"

@@ -137,8 +137,22 @@ PSIZE_KB=$(fastboot getvar partition-size:system 2>&1 | awk -F': *' '/partition-
 if [ -n "${PSIZE_KB:-}" ] && [ "$PSIZE_KB" -gt 0 ] 2>/dev/null; then
   PSIZE_MB=$((PSIZE_KB / 1024)); IMG_MB=$((SIZE / 1024 / 1024))
   say "system 分区 $PSIZE_MB MB / 镜像 $IMG_MB MB"
-  [ "$IMG_MB" -gt "$PSIZE_MB" ] && die "装不下：镜像比分区大 $((IMG_MB - PSIZE_MB)) MB。这机器只能走轻量版模块（Magisk 装，不占 system 分区）"
-  ok "分区够大，余量 $((PSIZE_MB - IMG_MB)) MB"
+  if [ "$IMG_MB" -gt "$PSIZE_MB" ]; then
+    MISS=$((IMG_MB - PSIZE_MB))
+    say "分区比镜像小 $MISS MB，先试骁龙动态分区扩容（删掉 product 后 super 常有余量）"
+    SYSNAME="system"; [ -n "${SLOT:-}" ] && SYSNAME="system_$SLOT"
+    fastboot resize-logical-partition "$SYSNAME" $((SIZE)) >/dev/null 2>&1 \
+      || fastboot resize-logical-partition "$SYSNAME" $((SIZE / 1024)) >/dev/null 2>&1 || true
+    sleep 2
+    PSIZE2_KB=$(fastboot getvar partition-size:system 2>&1 | awk -F': *' '/partition-size/{print $2}')
+    if [ -n "${PSIZE2_KB:-}" ] && [ "$((PSIZE2_KB / 1024))" -ge "$IMG_MB" ] 2>/dev/null; then
+      ok "扩容成功：system 现在 $((PSIZE2_KB / 1024)) MB，够装"
+    else
+      die "装不下且扩不动：镜像比分区大 $MISS MB。这机器只能走轻量版模块（Magisk 装，不占 system 分区）"
+    fi
+  else
+    ok "分区够大，余量 $((PSIZE_MB - IMG_MB)) MB"
+  fi
 else
   say "读不到分区大小（部分机型不支持），直接刷"
 fi
@@ -149,7 +163,10 @@ if [ "${2:-}" = "--slot=all" ]; then
   say "按 --slot=all 双槽都刷（A/B 机型）"
   fastboot flash --slot=all system "$IMG" || die "刷写失败（--slot=all）：确认支持双槽"
 else
-  fastboot flash system "$IMG" || die "刷写失败：确认分区名是 system、BL 已解锁、数据线接触良好"
+  SYSNAME="system"; [ -n "${SLOT:-}" ] && SYSNAME="system_$SLOT"
+  say "写入目标分区：$SYSNAME"
+  fastboot flash "$SYSNAME" "$IMG" || fastboot flash system "$IMG" \
+    || die "刷写失败：确认分区名是 system、BL 已解锁、数据线接触良好"
 fi
 fastboot getvar has-slot:system 2>&1 | awk -F': *' '/has-slot/{print "  分区槽位支持: "$2}'
 

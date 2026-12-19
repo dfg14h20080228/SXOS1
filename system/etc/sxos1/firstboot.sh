@@ -112,9 +112,14 @@ case "$SOC" in
     log "已套用天玑参数：GLES 渲染 + 后台冻结 + 内存压缩"
     ;;
   qcom)
+    # Adreno 的 Vulkan 是强项，渲染器一个字不改；
+    # 但 SurfaceFlinger 这三个开关能实测减少掉帧（合成不平滑的那种顿）
+    setprop debug.sf.latch_unsignaled 1
+    setprop debug.sf.enable_gl_backpressure 1
+    setprop debug.sf.enable_hwc_vds 1
     settings put global zram_enabled 1 2>/dev/null
     settings put global cached_apps_freezer enabled 2>/dev/null
-    log "已套用骁龙参数：保持 Adreno 默认渲染 + 后台冻结 + 内存压缩"
+    log "已套用骁龙参数：Adreno 默认渲染 + 三个合成器开关 + 后台冻结 + 内存压缩"
     ;;
   *)
     log "非骁龙/天玑平台（$SOCNAME），用通用参数，不做激进改动"
@@ -132,6 +137,13 @@ setprop persist.sys.sxos1.soc "$SOC"
   echo "ro.hardware.vulkan = $GPUV"
   echo "渲染器             = $(getprop debug.hwui.renderer)"
   echo "内存压缩           = $(settings get global zram_enabled)"
+  if [ -f /sys/class/kgsl/kgsl-3d0/gpu_model ]; then
+    echo "GPU（Adreno 型号） = $(cat /sys/class/kgsl/kgsl-3d0/gpu_model)"
+  elif [ -d /sys/class/kgsl ]; then
+    echo "GPU                = kgsl 在，无型号文件"
+  else
+    echo "GPU                = 非 kgsl 节点"
+  fi
 } > /sdcard/SXOS1/SOC.txt 2>/dev/null && log "平台报告已写 /sdcard/SXOS1/SOC.txt"
 
 setprop persist.sys.sxos1.firstboot ok

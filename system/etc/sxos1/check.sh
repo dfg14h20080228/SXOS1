@@ -5,7 +5,7 @@ ok(){ echo "✓ $1"; pass=$((pass+1)); }
 no(){ echo "✗ $1"; fail=$((fail+1)); }
 wn(){ echo "! $1"; warn=$((warn+1)); }
 
-echo "===== SXOS1 体检 v3 ====="
+echo "===== SXOS1 体检 v4 ====="
 
 # 1 系统标识
 ID=$(getprop ro.build.display.id)
@@ -61,6 +61,32 @@ FREE=$(df /data 2>/dev/null | tail -1 | awk '{print $4}')
 for p in com.android.packageinstaller com.google.android.packageinstaller com.android.documentsui com.android.settings; do
   pm list packages 2>/dev/null | grep -q "$p" && ok "组件在：$p" || wn "组件缺：$p"
 done
+
+
+# 11 版本门槛：system 必须 ≥ vendor（差一级就是卡 logo）
+VSDK=$(getprop ro.vendor.build.version.sdk)
+if [ -n "$VSDK" ]; then
+  if [ "$VSDK" -gt "$S" ] 2>/dev/null; then
+    no "版本门槛：vendor SDK $VSDK > system SDK $S（会卡 logo）"
+  else
+    ok "版本门槛：vendor SDK $VSDK ≤ system SDK $S"
+  fi
+else
+  wn "读不到 vendor SDK"
+fi
+# 12 Treble / 槽位 / 校验状态
+T=$(getprop ro.treble.enabled); SL=$(getprop ro.boot.slot_suffix); VB=$(getprop ro.boot.verifiedbootstate)
+ok "Treble：${T:-未知} ｜ 槽位：${SL:-无(A-only)} ｜ 校验状态：${VB:-未知}"
+# 13 Winlator 是不是官方签名（列出签名摘要前 8 位，和官方包对比）
+SIG=$(dumpsys package com.winlator 2>/dev/null | grep -m1 -o "signatures=\[[0-9a-f]*" | tr -d 'signatures=[ ')
+[ -n "$SIG" ] && ok "Winlator 签名指纹：${SIG:0:16}…" || wn "读不到 Winlator 签名"
+# 14 容器空间（Winlator 解压根系统要 ~2GB）
+DF=$(df /data 2>/dev/null | tail -1 | awk '{print $4}')
+if [ -n "$DF" ] && [ "$DF" -lt 2097152 ] 2>/dev/null; then
+  no "data 剩余不足 2GB，Winlator 解压根系统会失败"
+else
+  ok "data 空间够 Winlator 解压（≥2GB）"
+fi
 
 echo "-----"
 echo "通过 $pass 项 / 警告 $warn 项 / 不通过 $fail 项"

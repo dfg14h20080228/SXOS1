@@ -45,6 +45,9 @@ for i in $(seq 1 60); do
   [ "$i" -eq 60 ] && die "60 秒没检测到 fastboot 设备（驱动 / 数据线 / 是否已解锁？）"
 done
 fastboot devices
+DEV_MODEL=$(fastboot getvar product 2>&1 | awk -F': *' '/^product/{print $2}')
+DEV_BOOT=$(fastboot getvar version-bootloader 2>&1 | awk -F': *' '/version-bootloader/{print $2}')
+[ -n "${DEV_MODEL:-}" ] && say "识别到机型：$DEV_MODEL（bootloader $DEV_BOOT）" || say "读不到机型（部分机型不支持），继续"
 SLOT=$(fastboot getvar current-slot 2>&1 | awk -F': *' '/current-slot/{print $2}')
 [ -n "${SLOT:-}" ] && say "当前槽位：$SLOT" || say "机型无 A/B 槽位（单系统分区）"
 
@@ -81,7 +84,13 @@ fi
 
 # ── 7. 刷 ────────────────────────────────────────────────
 say "刷入系统分区（2.6 GB，USB2 大约 5~15 分钟，中途别拔线、别锁屏）"
-fastboot flash system "$IMG" || die "刷写失败：确认分区名是 system、BL 已解锁、数据线接触良好"
+if [ "${2:-}" = "--slot=all" ]; then
+  say "按 --slot=all 双槽都刷（A/B 机型）"
+  fastboot flash --slot=all system "$IMG" || die "刷写失败（--slot=all）：确认支持双槽"
+else
+  fastboot flash system "$IMG" || die "刷写失败：确认分区名是 system、BL 已解锁、数据线接触良好"
+fi
+fastboot getvar has-slot:system 2>&1 | awk -F': *' '/has-slot/{print "  分区槽位支持: "$2}'
 
 # ── 8. 清数据重启 ────────────────────────────────────────
 if [ "$NO_WIPE" -eq 1 ]; then

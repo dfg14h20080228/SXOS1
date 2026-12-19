@@ -1,0 +1,67 @@
+#!/bin/bash
+# ============================================================
+# SXOS1 镜像验证器 —— 你自己就能跑，不需要刷机、不需要手机
+# 用法：  ./验证镜像.sh SXOS1-system-arm64.img.xz
+# 作用：  把包从里到外拆一遍，确认「刷进去该有的东西都在、权限标签都对」。
+#         任何一条 ✗ 就别刷，先发给我。
+# ============================================================
+set -u
+F="${1:-SXOS1-system-arm64.img.xz}"
+P=0; BAD=0
+ok(){ printf '\033[1;32m  ✓\033[0m %s\n' "$*"; P=$((P+1)); }
+no(){ printf '\033[1;31m  ✗\033[0m %s\n' "$*"; BAD=$((BAD+1)); }
+h(){  printf '\n\033[1;36m── %s\033[0m\n' "$*"; }
+need(){ command -v "$1" >/dev/null 2>&1 || { echo "缺命令：$1"; exit 1; }; }
+need xz; need debugfs; need e2fsck
+
+[ -f "$F" ] || { echo "找不到 $F"; exit 1; }
+
+h "1. 压缩包本身"
+xz -t "$F" 2>/dev/null && ok "xz 完整性通过" || no "xz 包损坏"
+SZ=$(wc -c < "$F"); ok "体积 $SZ 字节（$(awk -v s=$SZ 'BEGIN{printf "%.0f", s/1048576}') MB）"
+if [ -f SHA256SUMS ]; then
+  if sha256sum -c SHA256SUMS --status 2>/dev/null; then ok "SHA256 与官方一致"; else no "SHA256 不符（下载残缺或被改过）"; fi
+else
+  echo "    （同目录没有 SHA256SUMS，跳过哈希对比）"
+fi
+
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+h "2. 解压（约 2.2 GB，几分钟）"
+xz -dc "$F" > "$TMP/i.img" || { no "解压失败"; exit 1; }
+ok "解压完成：$(stat -c%s "$TMP/i.img" 2>/dev/null || stat -f%z "$TMP/i.img") 字节"
+
+h "3. 文件系统"
+M=$(dd if="$TMP/i.img" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')
+[ "$M" = "53ef" ] && ok "ext4 魔数正确（53ef）" || no "不是 ext4（$M）—— 刷进去必砖"
+e2fsck -fn "$TMP/i.img" >/dev/null 2>&1 && ok "e2fsck 检查干净（无损坏、无未修复错误）" || no "e2fsck 报错，文件系统有问题"
+FREE=$(dumpe2fs -h "$TMP/i.img" 2>/dev/null | awk -F: '/^Free blocks/{gsub(/ /,"",$2);print $2}')
+[ "${FREE:-0}" -gt 10000 ] && ok "空闲块 $FREE（留了余量，不会满盘）" || no "空闲块只有 ${FREE:-0}，太满"
+
+h "4. 系统标识"
+BP=$(debugfs -R "cat /system/build.prop" "$TMP/i.img" 2>/dev/null)
+echo "$BP" | grep -q "display.id=SXOS1" && ok "系统标识：$(echo "$BP" | grep display.id | cut -d= -f2)" || no "系统标识不是 SXOS1"
+echo "$BP" | grep -q "version.sdk=34" && ok "SDK 34（Android 14）" || no "SDK 不是 34"
+DUP=$(echo "$BP" | grep -E '^[a-z]' | cut -d= -f1 | sort | uniq -d | wc -l)
+[ "$DUP" -eq 0 ] && ok "build.prop 无重复键（$(echo "$BP" | grep -cE '^[a-z]') 条）" || no "build.prop 有 $DUP 个重复键"
+
+h "5. Winlator 与原生库"
+WSZ=$(debugfs -R "stat /system/app/Winlator/Winlator.apk" "$TMP/i.img" 2>/dev/null | sed -n 's/.*Size: *\([0-9][0-9]*\).*/\1/p' | head -1)
+[ "${WSZ:-0}" -gt 100000000 ] && ok "Winlator.apk 在位（$WSZ 字节）" || no "Winlator.apk 缺失或不全（${WSZ:-0} 字节，应 157,728,899）"
+N=$(debugfs -R "ls /system/app/Winlator/lib/arm64" "$TMP/i.img" 2>/dev/null | tr -s ' ' '\n' | grep -c '\.so$')
+[ "$N" -ge 35 ] && ok "原生库 $N 个（少一个就一点就崩）" || no "原生库只有 $N 个（应 ≥35）"
+
+h "6. 开机自愈 / 说明书 / 自检"
+for f in /system/etc/init/sxos1.rc /system/etc/sxos1/firstboot.sh /system/etc/sxos1/check.sh \
+         /system/etc/sxos1/readme.txt /system/etc/sxos1/装电脑软件教程.txt /system/etc/sxos1/SXOS1.iso; do
+  debugfs -R "stat $f" "$TMP/i.img" 2>/dev/null | grep -q "Size:" && ok "在位：$f" || no "缺失：$f"
+done
+debugfs -R "stat /system/etc/sxos1/firstboot.sh" "$TMP/i.img" 2>/dev/null | grep -q "system_file" \
+  && ok "SELinux 标签 system_file（没标签系统读不到）" || no "firstboot.sh 缺 SELinux 标签"
+
+h "7. 助手 App"
+A=$(debugfs -R "stat /system/app/SXOS1Check/SXOS1Check.apk" "$TMP/i.img" 2>/dev/null | sed -n 's/.*Size: *\([0-9][0-9]*\).*/\1/p' | head -1)
+[ "${A:-0}" -gt 10000 ] && ok "SXOS1 助手在位（$A 字节）" || no "助手 App 不在"
+
+echo
+echo "════════ 结论：通过 $P 项，不通过 $BAD 项 ════════"
+[ "$BAD" -eq 0 ] && echo "这个包是完整的，可以刷。" || echo "有 $BAD 项没过，别刷，把上面 ✗ 的行发我。"

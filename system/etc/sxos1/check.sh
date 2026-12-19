@@ -113,24 +113,6 @@ fi
 for m in com.android.permission.capex com.android.mediaprovider.capex com.android.art.capex; do
   [ -f "/system/apex/$m" ] && ok "系统模块：$m" || no "缺系统模块：$m"
 done
-# 16.5 芯片平台（骁龙 / 天玑 判定，决定该套哪套参数）
-PLAT=$(getprop ro.board.platform); HW=$(getprop ro.hardware); EGL=$(getprop ro.hardware.egl)
-SOCS="$PLAT $HW $EGL"
-case "$SOCS" in *mt[0-9]*|*MT[0-9]*|*mali*) SOC=mtk;; *) SOC=other;; esac
-case "$SOCS" in *sm[0-9]*|*msm*|*kona*|*lahaina*|*kalama*|*crow*|*qcom*|*adreno*) SOC=qcom;; esac
-case "$SOC" in
-  mtk)  ok "芯片平台：天玑/MTK（$PLAT）→ 用 GLES 渲染，Vulkan 多为半残";;
-  qcom) ok "芯片平台：骁龙（$PLAT）→ 保留 Adreno 默认 Vulkan 渲染";;
-  *)    wn "芯片平台未识别（$PLAT / $HW），用通用参数";;
-esac
-RD=$(getprop debug.hwui.renderer)
-[ -n "$RD" ] && ok "渲染器：$RD" || wn "渲染器用系统默认"
-GLS=$(dumpsys SurfaceFlinger 2>/dev/null | grep -m1 -io "GLES: [A-Za-z0-9 ._-]*" | head -1)
-[ -n "$GLS" ] && ok "GPU 后端：$GLS" || wn "读不到 GPU 后端（不影响装软件）"
-case "$(getprop ro.hardware.egl)" in
-  *swiftshader*) no "GPU 驱动没加载，退回软件渲染 —— 会非常卡（vendor 与 GSI 不匹配）";;
-esac
-
 # 17 助手自己的全盘访问（决定「⑤ 修中文方块」能不能直接用）
 AO2=$(appops get com.sxos1.check MANAGE_EXTERNAL_STORAGE 2>/dev/null)
 echo "$AO2" | grep -q allow && ok "SXOS1 助手 全盘访问：已允许" || wn "SXOS1 助手 全盘访问：未允许（可 adb shell appops set com.sxos1.check MANAGE_EXTERNAL_STORAGE allow）"

@@ -6,8 +6,20 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 IMG="$HERE/SXOS1-system-arm64.img"
 XZ="$IMG.xz"
 NO_WIPE=0
-[ "${1:-}" = "--no-wipe" ] && NO_WIPE=1
+SLOT_ALL=0
+for a in "$@"; do
+  case "$a" in
+    --no-wipe)  NO_WIPE=1;;
+    --slot=all) SLOT_ALL=1;;
+    -h|--help)  echo "用法: $0 [--no-wipe] [--slot=all]"; exit 0;;
+    *) echo "未知参数：$a（可用：--no-wipe / --slot=all）"; exit 1;;
+  esac
+done
 
+# getvar 精确取值：键里带冒号（partition-size:system）时，awk 按 ': *' 切会切碎，必须按整行剥
+gv(){
+  fastboot getvar "$1" 2>&1 | sed -n "s/^$1: *//p" | head -1 | tr -d '\r'
+}
 say(){ printf '\033[1;36m[SXOS1]\033[0m %s\n' "$*"; }
 ok(){  printf '\033[1;32m  ✓\033[0m %s\n' "$*"; }
 die(){ printf '\033[1;31m[SXOS1] %s\033[0m\n' "$*"; exit 1; }
@@ -45,10 +57,10 @@ for i in $(seq 1 60); do
   [ "$i" -eq 60 ] && die "60 秒没检测到 fastboot 设备（驱动 / 数据线 / 是否已解锁？）"
 done
 fastboot devices
-DEV_MODEL=$(fastboot getvar product 2>&1 | awk -F': *' '/^product/{print $2}')
-DEV_BOOT=$(fastboot getvar version-bootloader 2>&1 | awk -F': *' '/version-bootloader/{print $2}')
+DEV_MODEL=$(gv product)
+DEV_BOOT=$(gv version-bootloader)
 [ -n "${DEV_MODEL:-}" ] && say "识别到机型：$DEV_MODEL（bootloader $DEV_BOOT）" || say "读不到机型（部分机型不支持），继续"
-SLOT=$(fastboot getvar current-slot 2>&1 | awk -F': *' '/current-slot/{print $2}')
+SLOT=$(gv current-slot)
 [ -n "${SLOT:-}" ] && say "当前槽位：$SLOT" || say "机型无 A/B 槽位（单系统分区）"
 
 
@@ -81,7 +93,7 @@ case "$SOC" in
 esac
 
 # ── 4. 解锁状态 ──────────────────────────────────────────
-UNLOCKED=$(fastboot getvar unlocked 2>&1 | awk -F': *' '/unlocked/{print $2}')
+UNLOCKED=$(gv unlocked)
 [ "${UNLOCKED:-}" = "no" ] && die "Bootloader 没解锁。先开「OEM 解锁」，再 fastboot flashing unlock（会清数据）"
 
 say "接下来会清空 data（加 --no-wipe 可跳过），10 秒内可 Ctrl+C"
@@ -89,7 +101,7 @@ say "接下来会清空 data（加 --no-wipe 可跳过），10 秒内可 Ctrl+C"
 
 # ── 4.5 骁龙专属：system 是否在 super 里（是就必须进 fastbootd）──
 if [ "$SOC" = "qcom" ]; then
-  LOGICAL=$(fastboot getvar is-logical:system 2>&1 | awk -F': *' '/is-logical:system/{print $2}' | head -1)
+  LOGICAL=$(gv is-logical:system)
   if [ "${LOGICAL:-}" = "yes" ]; then
     say "system 是逻辑分区 → 正在切到 fastbootd 模式"
     fastboot reboot fastboot 2>/dev/null || true
@@ -133,9 +145,18 @@ say "尝试删除 product 逻辑分区腾空间（非动态分区机型报错可
 fastboot delete-logical-partition product_a >/dev/null 2>&1
 fastboot delete-logical-partition product_b >/dev/null 2>&1
 
-PSIZE_KB=$(fastboot getvar partition-size:system 2>&1 | awk -F': *' '/partition-size/{print $2}')
-if [ -n "${PSIZE_KB:-}" ] && [ "$PSIZE_KB" -gt 0 ] 2>/dev/null; then
-  PSIZE_MB=$((PSIZE_KB / 1024)); IMG_MB=$((SIZE / 1024 / 1024))
+# 注意：fastboot 的 partition-size 单位是「字节」，有的机型还返回 0x 十六进制。
+# 之前当 KB 算，等于把 2.6 GB 读成 260 万 MB —— 判断永远"够大"，扩容逻辑从来不会触发。
+parse_bytes(){
+  case "${1:-}" in
+    0x*|0X*) printf '%d' "${1#0[xX]}" 2>/dev/null || echo 0;;
+    ''|*[!0-9]*) echo 0;;
+    *) echo "$1";;
+  esac
+}
+PSIZE_BYTES=$(parse_bytes "$(gv partition-size:system)")
+if [ "${PSIZE_BYTES:-0}" -gt 0 ] 2>/dev/null; then
+  PSIZE_MB=$((PSIZE_BYTES / 1048576)); IMG_MB=$((SIZE / 1048576))
   say "system 分区 $PSIZE_MB MB / 镜像 $IMG_MB MB"
   if [ "$IMG_MB" -gt "$PSIZE_MB" ]; then
     MISS=$((IMG_MB - PSIZE_MB))
@@ -144,9 +165,9 @@ if [ -n "${PSIZE_KB:-}" ] && [ "$PSIZE_KB" -gt 0 ] 2>/dev/null; then
     fastboot resize-logical-partition "$SYSNAME" $((SIZE)) >/dev/null 2>&1 \
       || fastboot resize-logical-partition "$SYSNAME" $((SIZE / 1024)) >/dev/null 2>&1 || true
     sleep 2
-    PSIZE2_KB=$(fastboot getvar partition-size:system 2>&1 | awk -F': *' '/partition-size/{print $2}')
-    if [ -n "${PSIZE2_KB:-}" ] && [ "$((PSIZE2_KB / 1024))" -ge "$IMG_MB" ] 2>/dev/null; then
-      ok "扩容成功：system 现在 $((PSIZE2_KB / 1024)) MB，够装"
+    PSIZE2_MB=$(( $(parse_bytes "$(gv partition-size:system)") / 1048576 ))
+    if [ "${PSIZE2_MB:-0}" -ge "$IMG_MB" ] 2>/dev/null; then
+      ok "扩容成功：system 现在 ${PSIZE2_MB} MB，够装"
     else
       die "装不下且扩不动：镜像比分区大 $MISS MB。这机器只能走轻量版模块（Magisk 装，不占 system 分区）"
     fi
@@ -158,8 +179,8 @@ else
 fi
 
 # ── 7. 刷 ────────────────────────────────────────────────
-say "刷入系统分区（2.6 GB，USB2 大约 5~15 分钟，中途别拔线、别锁屏）"
-if [ "${2:-}" = "--slot=all" ]; then
+say "刷入系统分区（${IMG_MB:-0} MB，USB2 大约 5~15 分钟，中途别拔线、别锁屏）"
+if [ "$SLOT_ALL" = "1" ]; then
   say "按 --slot=all 双槽都刷（A/B 机型）"
   fastboot flash --slot=all system "$IMG" || die "刷写失败（--slot=all）：确认支持双槽"
 else
@@ -168,7 +189,7 @@ else
   fastboot flash "$SYSNAME" "$IMG" || fastboot flash system "$IMG" \
     || die "刷写失败：确认分区名是 system、BL 已解锁、数据线接触良好"
 fi
-fastboot getvar has-slot:system 2>&1 | awk -F': *' '/has-slot/{print "  分区槽位支持: "$2}'
+[ -n "$(gv has-slot:system)" ] && say "分区支持 A/B 槽位：$(gv has-slot:system)"
 
 # ── 8. 清数据重启 ────────────────────────────────────────
 if [ "$NO_WIPE" -eq 1 ]; then

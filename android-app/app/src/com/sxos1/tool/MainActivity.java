@@ -69,8 +69,8 @@ public class MainActivity extends Activity {
     String iName = "SXOS1-精简版.zip";
     long iMin = 6L * 1024 * 1024;
     static final int REQ_SAVE = 1001;
-    static final int MY_CODE = 11;
-    static final String MY_NAME = "1.9.0";
+    static final int MY_CODE = 12;
+    static final String MY_NAME = "1.10.0";
     static final String CH_ID = "dl";
 
     @Override
@@ -313,10 +313,42 @@ public class MainActivity extends Activity {
         cU.addView(updateBtn, btnLp());
         content.addView(cU, cardLp());
 
-        // 卡片：电脑版镜像（本轮新加，电脑上能真跑的那套）
+        // 卡片：手机上跑电脑系统（Termux + QEMU，不用刷机、不用 root）
+        LinearLayout cT = card("手机上跑电脑系统（不用刷机、不用 root）",
+                "装 Termux → 跑一个脚本 → 手机里启动 SXOS1 电脑系统，锁屏、桌面、计算器、时钟、相册、设置全都能点。"
+                        + "手机没有 KVM，靠纯软件模拟，能跑但不如电脑快；系统空闲会休眠，不烤手机。");
+        final TextView cTout = bodyText("做法：\n"
+                + "1. 装 Termux（要 GitHub 版，应用商店那个装不了 qemu）\n"
+                + "2. 下载下面的脚本包，解压出 run-sxos1.sh 放到手机存储\n"
+                + "3. Termux 里执行：cp /sdcard/SXOS1/run-sxos1.sh ~/ && bash ~/run-sxos1.sh\n"
+                + "脚本会自动装 QEMU、下镜像、开机，第一次约 1~3 分钟。");
+        cT.addView(cTout);
+        Button bT1 = button("下载手机跑电脑版脚本（3 KB）", 0xFF2C6BFF, 0xFFFFFFFF);
+        bT1.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { open(Installer.PHONE_PC_URL); }
+        });
+        cT.addView(bT1, btnLp());
+        Button bT2 = button("下载 Termux（GitHub 版）", 0xFF22222C, 0xFFCCCCD4);
+        bT2.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { open(Installer.TERMUX_URL); }
+        });
+        cT.addView(bT2, btnLp());
+        content.addView(cT, cardLp());
+
+        // 卡片：能装什么软件（把三条路说清楚，避免混在一起）
+        LinearLayout cS = card("刷完之后能装什么、怎么装",
+                "三条路分开走，别混：APK 归安卓，Windows 程序归 Winlator，电脑系统归 Termux+QEMU。");
+        TextView tS = bodyText("· 安卓 APK：随便装。系统自带的「文件」点 APK 就能装；模块已经把安装在线校验关掉，装得更快。\n"
+                + "· Windows 软件（exe/msi）：走 Winlator。系统层完整版已预装，点上面「装 / 打开 Winlator」。装 msi 用 wine msiexec /i，参数按 docs/Winlator性能设置.md 调。\n"
+                + "· SXOS1 电脑系统：走 Termux+QEMU，点上面那张卡片。\n"
+                + "· 电脑上本地跑：下 SXOS1.iso，QEMU/VMware 直接引导，或写 U 盘启动。");
+        cS.addView(tS);
+        content.addView(cS, cardLp());
+
+        // 卡片：电脑版镜像（电脑上能真跑的那套）
         LinearLayout cP = card("电脑版 SXOS1（能装到 PC / 虚拟机）",
-                "自己写的 x86 系统，不依赖安卓：QEMU/VMware 直接引导，也能写 U 盘在 x86 电脑上启动。"
-                        + "注意这是演示级系统，能开机、能点应用，跑不了 APK 和 Windows 程序——那两个走安卓版 + Winlator。");
+                "自己写的 x86 系统，不依赖安卓：QEMU/VMware 直接引导，也能写 U 盘在 x86 电脑上启动；手机上用上面那张卡片的 Termux 也能跑。"
+                        + "注意：它跑不了 APK，也跑不了 Windows 程序——那两个分别走安卓本体和 Winlator。");
         Button bP = button("下载电脑版镜像 SXOS1.iso（1.5 MB）", 0xFF22222C, 0xFFCCCCD4);
         bP.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { open(Installer.ISO_URL); }

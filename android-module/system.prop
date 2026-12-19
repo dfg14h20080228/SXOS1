@@ -20,3 +20,13 @@ ro.config.low_ram=false
 persist.logd.size=256K
 persist.logd.size.crash=256K
 persist.logd.size.system=256K
+
+# ---- v2.2 新增 ----
+# 主线程渲染提升（跟手），运行时属性，卸载模块即还原
+persist.sys.perf.topAppRenderThreadBoost.enable=1
+# 合成器不做背压排队，掉帧时更快追帧
+debug.sf.disable_backpressure=1
+# HWUI 脏区渲染，滚动更省 GPU
+debug.hwui.render_dirty_regions=true
+# 允许安装非商店 APK（配合 service.sh 的 settings，双保险）
+persist.sys.install.non_market=1

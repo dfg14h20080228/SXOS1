@@ -32,6 +32,9 @@ public class Installer {
     public static final String GITHUB_API_LATEST = "https://api.github.com/repos/dfg14h20080228/SXOS1/releases/latest";
     /** 电脑版镜像（x86 内核 ISO），跟着最新发布走 */
     public static final String ISO_URL = "https://github.com/dfg14h20080228/SXOS1/releases/latest/download/SXOS1.iso";
+    // 手机跑电脑版（Termux + QEMU 启动 SXOS1.iso，不用 root）
+    public static final String PHONE_PC_URL = "https://github.com/dfg14h20080228/SXOS1/releases/latest/download/SXOS1-phone-pc.zip";
+    public static final String TERMUX_URL = "https://github.com/termux/termux-app/releases/latest";
     public static final String PKG_URL = "https://aka.doubaocdn.com/s/1PctytHPg4";
     public static final String MODULE_ID = "sxos1system";
 

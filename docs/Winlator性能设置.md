@@ -77,3 +77,44 @@ adb shell su -c "touch /data/adb/modules/sxos1system/no_tuning"
 - **6 GB 以下内存**：能启动，跑大软件会频繁换页，卡顿明显。
 
 Winlator 本质是 Wine + Box64 的兼容层，**不是原生 Windows**，"任何 exe 都流畅"不存在；参数调对了能把它压榨到这套方案的上限。
+
+---
+
+## 附：在 Winlator 里装 Windows 软件（eexe / msi）
+
+> 目标：装得上、打得开、不闪退。以下按「先稳后快」顺序调。
+
+### 1. 容器参数（装软件优先用这套，成功率最高）
+| 项 | 值 | 说明 |
+|---|---|---|
+| Box64 预设 | **Compatibility**（`BOX64_DYNAREC_BIGBLOCK=0`、`BOX64_DYNAREC_STRONGMEM=1`） | 安装程序多是 32 位老代码，兼容模式最不容易崩 |
+| Wine 版本 | **Wine 9.x（turnip 无关）** | 新版本对 .NET / vcredist 支持更好 |
+| 架构 | **Win32（32 位容器）** | 绝大多数安装包是 32 位，32 位容器少一层翻译 |
+| 分辨率 | 800×600 | 安装向导按钮不至于跑到屏幕外 |
+| 显存 | 512 MB（机型 6 GB 内存以下用 256 MB） | — |
+| DX 组件 | **DXVK 关 / WineD3D 开** | 安装界面基本用 GDI，开 DXVK 反而多一层 |
+
+### 2. 装 exe 的标准动作
+1. 在容器里用「文件管理器」找到安装包（把 exe 先放到 `/sdcard/Download`，Winlator 里映射为 `D:`）。
+2. 双击运行；**安装路径改成 `C:\Program Files\名字`**，不要装到桌面或 D 盘根目录。
+3. 安装到最后一步若勾选「立即运行」，**取消**——先在容器里重启一次 Winlator 再启动程序，避免 DLL 未落盘就加载。
+4. 装完在容器桌面右键 → 「创建快捷方式」，选 exe，这样以后从 Winlator 主页一点就开。
+
+### 3. 装 msi 的写法
+Winlator 里双击 msi 常常没反应，改用内置 CMD：
+```
+wine msiexec /i "D:\Download\xxx.msi"
+```
+
+### 4. 装完打不开，按这个顺序排查
+| 现象 | 处理 |
+|---|---|
+| 提示缺 `msvcp140.dll` / `vcruntime140.dll` | 装 `vcredist_x86.exe`（2015-2022 合集）到同一容器 |
+| 提示缺 `.NET Framework` | 装 .NET 4.8 离线包；装完必须重启容器 |
+| 一闪就退、日志里 `unimplemented function` | Box64 预设切 **Compatibility**，并关掉 DXVK |
+| 界面花屏/黑块 | 组件从 DXVK 切 WineD3D；显存降到 256 MB |
+| 卡成幻灯片 | 容器分辨率降到 800×600，关掉「窗口动画」；手机内存 4 GB 的别开大型程序 |
+
+### 5. 性能红线（避免越调越卡）
+- 手机可用内存 < 2 GB 时，**不要**同时开 Winlator 和 Termux 里的 SXOS1 虚拟机。
+- Winlator 容器里只装一个程序试通，再装第二个；一次装多个大概率某个装坏导致整个容器起不来。

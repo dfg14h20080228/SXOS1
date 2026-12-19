@@ -1,0 +1,12 @@
+# SXOS1 定制开机脚本
+# 原则：只做 mkdir / copy / 一次性设置，不起新服务；任何一步失败只影响自己，绝不影响开机。
+on post-fs-data
+    # 1) 给 Windows 软件准备投放目录（文件系统层面先建好，vold 稍后接管）
+    mkdir /data/media 0770 media_rw media_rw
+    mkdir /data/media/0 0770 media_rw media_rw
+    mkdir /data/media/0/SXOS1 0775 media_rw media_rw
+    mkdir /data/media/0/SXOS1/PCSoftware 0775 media_rw media_rw
+
+on property:sys.boot_completed=1
+    # 2) 首次开机自愈：建目录、拷说明书、给 Winlator 全盘访问、调动画
+    exec - root root -- /system/bin/sh /system/etc/sxos1/firstboot.sh

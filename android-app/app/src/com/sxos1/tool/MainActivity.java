@@ -69,8 +69,8 @@ public class MainActivity extends Activity {
     String iName = "SXOS1-精简版.zip";
     long iMin = 6L * 1024 * 1024;
     static final int REQ_SAVE = 1001;
-    static final int MY_CODE = 12;
-    static final String MY_NAME = "1.10.0";
+    static final int MY_CODE = 13;
+    static final String MY_NAME = "1.11.0";
     static final String CH_ID = "dl";
 
     @Override
@@ -313,6 +313,41 @@ public class MainActivity extends Activity {
         cU.addView(updateBtn, btnLp());
         content.addView(cU, cardLp());
 
+        // 卡片：离线一体包（APK 里自带安卓系统层 + 电脑系统，断网也能装）
+        LinearLayout cAll = card("离线一体包（安卓 + 电脑系统都在这个 APK 里）",
+                "系统层 8 MB 和电脑系统镜像 1.5 MB 已经打进安装包，不用联网下载、不怕链接失效。"
+                        + "装完系统层重启就是安卓；电脑系统可以导出到手机里用 Termux 跑，也能拷到电脑上引导。");
+        final TextView cAllout = bodyText("内置清单：\n"
+                + "· 安卓系统层 v2.2（8 MB，需 root / Magisk）\n"
+                + "· 电脑系统 SXOS1.iso（1.5 MB，QEMU / VMware / U 盘都能引导）\n"
+                + "· 手机跑电脑系统脚本 run-sxos1.sh（3 KB，Termux 里一条命令）");
+        cAll.addView(cAllout);
+        final ProgressBar barAll = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        barAll.setMax(100);
+        barAll.setVisibility(View.GONE);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, dp(4));
+        alp.topMargin = dp(10);
+        cAll.addView(barAll, alp);
+
+        final Button bAll = button("离线装安卓系统层（不联网）", 0xFF2C6BFF, 0xFFFFFFFF);
+        bAll.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { startOfflineInstall(bAll, cAllout, barAll); }
+        });
+        cAll.addView(bAll, btnLp());
+
+        final Button bIso = button("导出电脑系统 SXOS1.iso 到手机", 0xFF1E2A44, 0xFF9EC1FF);
+        bIso.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { exportAsset(Installer.ASSET_ISO, "SXOS1.iso", bIso, cAllout); }
+        });
+        cAll.addView(bIso, btnLp());
+
+        final Button bSh = button("导出手机跑电脑系统脚本", 0xFF1E2A44, 0xFF9EC1FF);
+        bSh.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { exportAsset(Installer.ASSET_PHONE_PC, "run-sxos1.sh", bSh, cAllout); }
+        });
+        cAll.addView(bSh, btnLp());
+        content.addView(cAll, cardLp());
+
         // 卡片：手机上跑电脑系统（Termux + QEMU，不用刷机、不用 root）
         LinearLayout cT = card("手机上跑电脑系统（不用刷机、不用 root）",
                 "装 Termux → 跑一个脚本 → 手机里启动 SXOS1 电脑系统，锁屏、桌面、计算器、时钟、相册、设置全都能点。"
@@ -542,6 +577,124 @@ public class MainActivity extends Activity {
     }
 
     // ---------------- 一键安装 ----------------
+    /** 离线安装：系统层直接从 APK 内置资产解出来，不走网络 */
+    void startOfflineInstall(final Button btn, final TextView out, final ProgressBar bar) {
+        btn.setEnabled(false);
+        btn.setText("安装中…");
+        bar.setVisibility(View.VISIBLE);
+        bar.setProgress(0);
+        out.setVisibility(View.VISIBLE);
+        out.setTextColor(GRAY);
+        out.setText("检查 root 权限…");
+
+        new Thread(new Runnable() {
+            public void run() {
+                if (!Installer.isArm64()) {
+                    ui.post(new Runnable() {
+                        public void run() {
+                            out.setTextColor(RED);
+                            out.setText("✗ 已拦截：这台手机不是 ARM64 架构。\nSXOS1 系统层只支持 ARM64（骁龙/天玑），装了也起不来。");
+                            resetInstallButton(btn, "离线装安卓系统层（不联网）", out, bar);
+                            bar.setVisibility(View.GONE);
+                        }
+                    });
+                    return;
+                }
+                if (!Checker.hasRoot()) {
+                    ui.post(new Runnable() {
+                        public void run() {
+                            out.setTextColor(ORANGE);
+                            out.setText("✗ 这台手机没有 root，装不了系统层。\n\n两条路：\n"
+                                    + "1）先装 Magisk 给手机 root\n"
+                                    + "2）不用 root 也能玩电脑系统：点下面「导出电脑系统」+「导出脚本」，用 Termux 跑");
+                            resetInstallButton(btn, "离线装安卓系统层（不联网）", out, bar);
+                            bar.setVisibility(View.GONE);
+                        }
+                    });
+                    return;
+                }
+                try {
+                    final File dest = Installer.targetFile(MainActivity.this, "SXOS1-精简版.zip");
+                    ui.post(new Runnable() {
+                        public void run() { out.setText("✓ 已 root\n正在从安装包里解出系统层（不联网）…"); }
+                    });
+                    Installer.copyAsset(MainActivity.this, Installer.ASSET_MODULE, dest, new Installer.Progress() {
+                        public void onProgress(final int pct, final long done, final long total) {
+                            ui.post(new Runnable() {
+                                public void run() {
+                                    if (pct >= 0) bar.setProgress(pct);
+                                    out.setText("解出系统层 " + (done / 1048576) + " / " + (total / 1048576) + " MB");
+                                }
+                            });
+                        }
+                        public void onLog(String msg) {}
+                    });
+                    ui.post(new Runnable() {
+                        public void run() { out.setText("解出完成，正在安装到系统…"); }
+                    });
+                    final String result = Installer.installModule(dest);
+                    final boolean ok = Installer.moduleInstalled();
+                    ui.post(new Runnable() {
+                        public void run() {
+                            out.setTextColor(ok ? GREEN : ORANGE);
+                            out.setText((ok ? "✓ 安装完成！\n" : "安装返回：\n") + result.trim()
+                                    + "\n\n" + (ok ? "重启手机就有金龙开机 + SXOS1 品牌 + v2.2 调优。不想要了点「③ 一键还原」。"
+                                    : "可能在手机上弹了 root 授权框，点「允许」再试一次。"));
+                            bar.setVisibility(View.GONE);
+                            resetInstallButton(btn, "重新安装", out, bar);
+                            if (ok) addRebootButton(out);
+                            buildHomeTail();
+                        }
+                    });
+                } catch (final Exception e) {
+                    ui.post(new Runnable() {
+                        public void run() {
+                            out.setTextColor(RED);
+                            out.setText("✗ 安装失败：" + e.getMessage());
+                            bar.setVisibility(View.GONE);
+                            resetInstallButton(btn, "离线装安卓系统层（不联网）", out, bar);
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    /** 把内置资产导出到手机，方便 Termux / 电脑取用（优先公共目录 /sdcard/SXOS1） */
+    void exportAsset(final String asset, final String outName, final Button btn, final TextView out) {
+        btn.setEnabled(false);
+        out.setVisibility(View.VISIBLE);
+        out.setText("正在导出 " + outName + " …");
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    File dir = new File(MainActivity.this.getExternalFilesDir(null), "SXOS1");
+                    File f = Installer.copyAsset(MainActivity.this, asset, new File(dir, outName), null);
+                    Object[] r = Installer.runSu("mkdir -p /sdcard/SXOS1 2>/dev/null; cp -f '" + f.getAbsolutePath()
+                            + "' /sdcard/SXOS1/" + outName + " 2>/dev/null && echo OK");
+                    final boolean pub = String.valueOf(r[1]).contains("OK");
+                    ui.post(new Runnable() {
+                        public void run() {
+                            out.setTextColor(GREEN);
+                            out.setText("✓ 已导出 " + outName + "\n" + f.getAbsolutePath()
+                                    + (pub ? "\n公共目录：/sdcard/SXOS1/" + outName : "\n（没 root，公共目录跳过；上面路径用「文件」App 也能找到）"));
+                            btn.setEnabled(true);
+                            btn.setText("再导出一次");
+                        }
+                    });
+                } catch (final Exception e) {
+                    ui.post(new Runnable() {
+                        public void run() {
+                            out.setTextColor(RED);
+                            out.setText("✗ 导出失败：" + e.getMessage());
+                            btn.setEnabled(true);
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
     void startInstall(final Button btn, final TextView out, final ProgressBar bar) {
         btn.setEnabled(false);
         btn.setText("安装中…（点这里取消）");

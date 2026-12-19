@@ -38,6 +38,11 @@ public class Installer {
     public static final String PKG_URL = "https://aka.doubaocdn.com/s/1PctytHPg4";
     public static final String MODULE_ID = "sxos1system";
 
+    /** 内置资产：APK 自己带着系统层和电脑系统，断网也能装 */
+    public static final String ASSET_MODULE = "SXOS1-lite-module.zip";
+    public static final String ASSET_ISO = "SXOS1.iso";
+    public static final String ASSET_PHONE_PC = "run-sxos1.sh";
+
     /** 下载取消标记 */
     public static volatile boolean cancelled = false;
 
@@ -98,6 +103,47 @@ public class Installer {
         } finally {
             try { if (p != null) p.destroy(); } catch (Throwable ignore) {}
         }
+    }
+
+
+    /** 内置资产大小（字节），不存在返回 -1 */
+    public static long assetSize(Context ctx, String name) {
+        InputStream in = null;
+        try {
+            in = ctx.getAssets().open(name);
+            return in.available();
+        } catch (Throwable t) {
+            return -1;
+        } finally {
+            try { if (in != null) in.close(); } catch (Throwable ignore) {}
+        }
+    }
+
+    /** 把 APK 内置的资产解到目标文件（不联网），返回解出的文件 */
+    public static File copyAsset(Context ctx, String name, File dest, Progress cb) throws Exception {
+        File parent = dest.getParentFile();
+        if (parent != null && !parent.exists()) parent.mkdirs();
+        long total = assetSize(ctx, name);
+        InputStream in = null;
+        FileOutputStream fo = null;
+        try {
+            in = ctx.getAssets().open(name);
+            fo = new FileOutputStream(dest);
+            byte[] buf = new byte[65536];
+            long done = 0;
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                fo.write(buf, 0, n);
+                done += n;
+                if (cb != null) cb.onProgress(total > 0 ? (int) (done * 100 / total) : -1, done, total);
+            }
+            fo.flush();
+        } finally {
+            try { if (fo != null) fo.close(); } catch (Throwable ignore) {}
+            try { if (in != null) in.close(); } catch (Throwable ignore) {}
+        }
+        if (dest.length() < 1024) throw new Exception("解出的文件过小，安装包可能不完整");
+        return dest;
     }
 
     public static class UpdateInfo {

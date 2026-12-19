@@ -7,10 +7,19 @@ wn(){ echo "! $1"; warn=$((warn+1)); }
 
 echo "===== SXOS1 体检 v6 ====="
 
+# 0 先探一下包管理器活不活 —— pm 死掉时，后面"没装/组件缺"全是假情报
+SYSID_OK=0
+PM_OK=0
+pm list packages >/dev/null 2>&1 && PM_OK=1
+if [ "$PM_OK" = "0" ]; then
+  wn "包管理器无响应：装 apk、组件、Winlator 这几项跳过（这份体检不完整，重启后再跑一次）"
+fi
+
 # 1 系统标识
 ID=$(getprop ro.build.display.id)
 case "$ID" in
-  *SXOS1*) ok "系统标识：$ID" ;;
+  *SXOS1*) ok "系统标识：$ID"; SYSID_OK=1 ;;
+  "") wn "读不到系统标识（不是安卓环境，或 adb 不稳定）" ;;
   *) no "系统标识：$ID（不是 SXOS1，镜像没刷进去）" ;;
 esac
 
@@ -18,10 +27,14 @@ esac
 M=$(getprop ro.product.model); S=$(getprop ro.build.version.sdk); A=$(getprop ro.build.version.release)
 ok "机型 / 安卓：$M · Android $A (SDK $S)"
 ABI=$(getprop ro.product.cpu.abilist)
-echo "$ABI" | grep -q arm64 && ok "指令集：$ABI" || no "指令集不含 arm64：$ABI"
+if [ -z "$ABI" ]; then wn "读不到指令集（属性为空）"
+elif echo "$ABI" | grep -q arm64; then ok "指令集：$ABI"
+else no "指令集不含 arm64：$ABI"; fi
 
 # 3 Winlator 是否装上
-if pm list packages 2>/dev/null | grep -q com.winlator; then
+if [ "$PM_OK" = "0" ]; then
+  wn "Winlator 是否预装：查不了（包管理器无响应）"
+elif pm list packages 2>/dev/null | grep -q com.winlator; then
   ok "Winlator 已安装"
   WOK=1
 else
@@ -49,7 +62,9 @@ echo "$AO" | grep -q allow && ok "Winlator 全盘访问：已允许" || wn "Winl
 
 # 8 动画缩放
 AS=$(settings get global window_animation_scale 2>/dev/null)
-[ "$AS" = "0.5" ] && ok "动画缩放：0.5x" || wn "动画缩放：$AS（可手动设 0.5）"
+if [ -z "$AS" ]; then wn "动画缩放：读不到"
+elif [ "$AS" = "0.5" ]; then ok "动画缩放：0.5x"
+else wn "动画缩放：$AS（可手动设 0.5）"; fi
 
 # 9 屏幕 / 空间
 HZ=$(dumpsys display 2>/dev/null | grep -o "fps=[0-9.]*" | head -1 | cut -d= -f2)
@@ -63,6 +78,7 @@ case "$FREE" in ''|*[!0-9]*) FREE=$(df / 2>/dev/null | tail -1 | awk '{print $4}
 
 # 10 三件套（能不能装 apk）
 for p in com.android.packageinstaller com.google.android.packageinstaller com.android.documentsui com.android.settings; do
+  [ "$PM_OK" = "0" ] && continue
   pm list packages 2>/dev/null | grep -q "$p" && ok "组件在：$p" || wn "组件缺：$p"
 done
 
@@ -113,6 +129,24 @@ fi
 for m in com.android.permission.capex com.android.mediaprovider.capex com.android.art.capex; do
   [ -f "/system/apex/$m" ] && ok "系统模块：$m" || no "缺系统模块：$m"
 done
+# 16.5 芯片平台（骁龙 / 天玑 判定，决定该套哪套参数）
+PLAT=$(getprop ro.board.platform); HW=$(getprop ro.hardware); EGL=$(getprop ro.hardware.egl)
+SOCS="$PLAT $HW $EGL"
+case "$SOCS" in *mt[0-9]*|*MT[0-9]*|*mali*) SOC=mtk;; *) SOC=other;; esac
+case "$SOCS" in *sm[0-9]*|*msm*|*kona*|*lahaina*|*kalama*|*crow*|*qcom*|*adreno*) SOC=qcom;; esac
+case "$SOC" in
+  mtk)  ok "芯片平台：天玑/MTK（$PLAT）→ 用 GLES 渲染，Vulkan 多为半残";;
+  qcom) ok "芯片平台：骁龙（$PLAT）→ 保留 Adreno 默认 Vulkan 渲染";;
+  *)    wn "芯片平台未识别（$PLAT / $HW），用通用参数";;
+esac
+RD=$(getprop debug.hwui.renderer)
+[ -n "$RD" ] && ok "渲染器：$RD" || wn "渲染器用系统默认"
+GLS=$(dumpsys SurfaceFlinger 2>/dev/null | grep -m1 -io "GLES: [A-Za-z0-9 ._-]*" | head -1)
+[ -n "$GLS" ] && ok "GPU 后端：$GLS" || wn "读不到 GPU 后端（不影响装软件）"
+case "$(getprop ro.hardware.egl)" in
+  *swiftshader*) no "GPU 驱动没加载，退回软件渲染 —— 会非常卡（vendor 与 GSI 不匹配）";;
+esac
+
 # 17 助手自己的全盘访问（决定「⑤ 修中文方块」能不能直接用）
 AO2=$(appops get com.sxos1.check MANAGE_EXTERNAL_STORAGE 2>/dev/null)
 echo "$AO2" | grep -q allow && ok "SXOS1 助手 全盘访问：已允许" || wn "SXOS1 助手 全盘访问：未允许（可 adb shell appops set com.sxos1.check MANAGE_EXTERNAL_STORAGE allow）"
@@ -149,7 +183,10 @@ done
 
 echo "-----"
 echo "通过 $pass 项 / 警告 $warn 项 / 不通过 $fail 项"
-if [ "$fail" -eq 0 ]; then
+if [ "$SYSID_OK" != "1" ]; then
+  echo "结论：这不是 SXOS1 系统（标识「${ID:-读不到}」）—— 这份体检不作数，别当「就绪」用。"
+  echo "      没刷进去 / 仍在原厂系统 / 槽位没切，三种可能，先确认刷的是哪个槽。"
+elif [ "$fail" -eq 0 ]; then
   echo "结论：SXOS1 就绪。把 exe 丢进 /sdcard/SXOS1/PCSoftware，打开 Winlator 就能装。"
 else
   echo "结论：$fail 项不通过，见上面 ✗ 行。"

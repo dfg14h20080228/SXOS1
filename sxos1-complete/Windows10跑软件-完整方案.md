@@ -22,25 +22,34 @@ Winlator 里点右上角 **+**，只改这 7 项，其余默认：
 
 ---
 
-## 二、中文变成方块？（最常见，必须修）
+## 二、中文变成方块？（最常见，一步修）
 
-Wine 里没有中文字体，所以中文界面全是 `□□□`。修法三步：
+Wine 里没有中文字体，所以中文界面全是 `□□□`。
 
-1. 手机打开 **SXOS1 助手** → 点 **⑤ 修中文方块**
-   → 会在 `内部存储/SXOS1/Fonts/` 生成两个文件：
-   `NotoSansSC-Regular.ttf`（15 MB）和 `修中文.reg`
-2. 进 Winlator 容器 → 打开 **This PC** → 进
-   `/storage/emulated/0/SXOS1/Fonts`
-   → 把 `NotoSansSC-Regular.ttf` 复制 → 粘到 `C:\windows\Fonts`
-3. 回到 `SXOS1/Fonts` → **双击 `修中文.reg`** → 弹窗点 **「是」**
-4. 退出容器（不是最小化），重新进
+**新版做法：一个双击。**
 
-之后「宋体 / 微软雅黑 / 黑体 / 等线」这些名字都会自动指向这个中文字体，中文就正常了。
+1. 打开 **SXOS1 助手** → 点 **⑤ 修中文方块**
+   → 它把 5 个文件放进 `内部存储/SXOS1/Fonts/`
+2. 进 Winlator 容器 → **This PC** → `/storage/emulated/0/SXOS1/Fonts`
+3. **双击 `Fix-Chinese.bat`** —— 它自己做完两件事：
+   - 把 `NotoSansSC-Regular.ttf`（15 MB 中文字体）拷进 `C:\windows\Fonts`
+   - `reg import FixChinese.reg`，把 宋体 / SimSun / 微软雅黑 / 黑体 / 楷体 / 仿宋 /
+     MS Gothic 这些名字全部指向这个字体
+4. **完全退出容器**（不是最小化），重新进
 
-> 为什么要那一步 .reg：软件里写的字体名是「宋体」「Microsoft YaHei」，
-> 而我们的字体叫「Noto Sans CJK SC」。`.reg` 就是把前者映射到后者。
+为什么必须那步 .reg：软件里写的是"宋体"，我们的字体叫「Noto Sans CJK SC」。
+不改映射，字还是方块。
 
----
+> 字体来源：从系统里的 `NotoSansCJK-Regular.ttc` 用 fontTools 拆出简体那一款，
+> 一张 15 MB 单文件 TTF，OFL 授权，可随包分发。
+
+### 先测一下"到底能不能跑"
+
+`Fonts` 文件夹里还有个 **`Test-Win.bat`**，双击它：
+- 弹出**记事本窗口** → 说明 GUI 程序能跑，这条最关键
+- 桌面生成 `SXOS1-测试成功.txt` → 说明能写盘
+
+不用先找 exe，这两个动作就能判定环境通不通。
 
 ## 三、装软件：路径别搞错
 
@@ -60,9 +69,9 @@ Wine 里没有中文字体，所以中文界面全是 `□□□`。修法三步
 | 现象 | 原因 | 怎么修 |
 |---|---|---|
 | `不是有效的 Win32 应用程序` | 64 位 exe 配了 32 位容器，或压缩包没解压 | 容器 Box64 预设改 **x86_64**；压缩包先解压再拷 |
-| 双击没反应，一秒就退 | 32 位程序 / 缺运行库 | 另建容器用 **x86** 预设；或容器设置里开 WinComponents 的 VC 运行库 |
+| 双击没反应，一秒就退 | 缺运行库，或 32 位程序不被支持 | 容器设置 → WinComponents 勾 **Visual C++ Runtime** → 重启容器。32 位程序先直接双击试：Wine 自带 i386 组件（737 个）走 WoW64，多数能跑；不行再另建 **x86** 容器 |
 | 提示缺 `vcruntime140.dll` / `msvcp140.dll` | 缺 VC++ 运行库 | 容器设置 → **WinComponents** → 勾上 **Visual C++ Runtime** → 重启容器 |
-| 提示缺 `mscoree.dll` / `.NET Framework` | 缺 .NET | 在容器里装 .NET 4.x（先把安装包放进 PCSoftware） |
+| 提示缺 `mscoree.dll` / `.NET Framework` | 要 .NET | ⚠ **别装**：Winlator 11.3 的 box64 预设把 `*dotnetfx*` 全部设成 `BOX64_EXIT=1`，安装包一开就被强制退出（这是实测拆包结论）。要 .NET 的软件只好换不依赖 .NET 的替代品 |
 | 黑屏 / 花屏 / 一闪黑 | 图形驱动不匹配 | 驱动换 **WineD3D**；分辨率降到 1024×600；显存加到 1024 |
 | 界面全是方块 | 缺中文字体 | 见上面第二节 |
 | 键盘打不出中文 | 容器只认物理键盘事件 | Winlator 输入设置里用「自定义键盘」或外接键盘；或先装好软件，中文内容在手机里输入再复制进去 |

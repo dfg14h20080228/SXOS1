@@ -186,11 +186,15 @@ public class MainActivity extends Activity {
         }
         int okCount = 0;
         okCount += copyAsset("NotoSansSC-Regular.ttf", new File(dir, "NotoSansSC-Regular.ttf"));
+        okCount += copyAsset("FixChinese.reg", new File(dir, "FixChinese.reg"));
         okCount += copyAsset("FixChinese.reg", new File(dir, "修中文.reg"));
+        okCount += copyAsset("Fix-Chinese.bat", new File(dir, "Fix-Chinese.bat"));
+        okCount += copyAsset("Test-Win.bat", new File(dir, "Test-Win.bat"));
         if (okCount == 0) return "资源拷贝失败，重装一次助手再试。";
-        return "字体已就绪：" + dir.getAbsolutePath()
-                + "\n下一步（在 Winlator 容器里）：1) 把 NotoSansSC-Regular.ttf 拷到 C:\\windows\\Fonts"
-                + "  2) 双击 修中文.reg 点「是」  3) 关掉容器重开。以后中文就不方块了。";
+        return "已放好 5 个文件：" + dir.getAbsolutePath()
+                + "\n在 Winlator 里：打开这个 Fonts 文件夹 → 双击 Fix-Chinese.bat。"
+                + "\n就一步，它自己装字体 + 改映射。然后完全退出容器再进。"
+                + "\n想先测能不能跑 Windows 程序：双击 Test-Win.bat，弹出记事本就算过关。";
     }
 
     private int copyAsset(String name, File dst) {

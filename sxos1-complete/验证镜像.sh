@@ -52,7 +52,9 @@ N=$(debugfs -R "ls /system/app/Winlator/lib/arm64" "$TMP/i.img" 2>/dev/null | tr
 
 h "6. 开机自愈 / 说明书 / 自检"
 for f in /system/etc/init/sxos1.rc /system/etc/sxos1/firstboot.sh /system/etc/sxos1/check.sh \
-         /system/etc/sxos1/readme.txt /system/etc/sxos1/装电脑软件教程.txt /system/etc/sxos1/SXOS1.iso; do
+         /system/etc/sxos1/readme.txt /system/etc/sxos1/装电脑软件教程.txt /system/etc/sxos1/SXOS1.iso \
+         /system/etc/sxos1/Fonts/NotoSansSC-Regular.ttf /system/etc/sxos1/Fonts/Fix-Chinese.bat \
+         /system/etc/sxos1/Fonts/FixChinese.reg /system/etc/sxos1/Fonts/Test-Win.bat; do
   debugfs -R "stat $f" "$TMP/i.img" 2>/dev/null | grep -q "Size:" && ok "在位：$f" || no "缺失：$f"
 done
 debugfs -R "stat /system/etc/sxos1/firstboot.sh" "$TMP/i.img" 2>/dev/null | grep -q "system_file" \

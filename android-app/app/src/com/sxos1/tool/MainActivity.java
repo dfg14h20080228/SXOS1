@@ -61,12 +61,16 @@ public class MainActivity extends Activity {
     ProgressBar card2Bar;
     Button card2Btn;
     String iUrl = Installer.MODULE_URL_LITE;
+    /** 更新卡片上常驻的「立即更新」按钮（默认隐藏，检测到新版才显示） */
+    Button updateBtn;
+    /** 检测到的新版包地址 */
+    String updateUrl = "";
     String iUrl2 = Installer.MODULE_URL_LITE_BACKUP;
     String iName = "SXOS1-精简版.zip";
     long iMin = 6L * 1024 * 1024;
     static final int REQ_SAVE = 1001;
-    static final int MY_CODE = 8;
-    static final String MY_NAME = "1.7";
+    static final int MY_CODE = 9;
+    static final String MY_NAME = "1.8.1";
     static final String CH_ID = "dl";
 
     @Override
@@ -294,6 +298,14 @@ public class MainActivity extends Activity {
         });
         cU.addView(bU, btnLp());
         cU.addView(cUout);
+        updateBtn = button("立即更新", 0xFF2C6BFF, 0xFFFFFFFF);
+        updateBtn.setVisibility(View.GONE);
+        updateBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (updateUrl.length() > 5) downloadAndInstall(updateUrl, cUout);
+            }
+        });
+        cU.addView(updateBtn, btnLp());
         content.addView(cU, cardLp());
 
         // 卡片四：没 root
@@ -310,7 +322,7 @@ public class MainActivity extends Activity {
         content.addView(c4, cardLp());
 
         TextView foot = new TextView(this);
-        foot.setText("版本 1.8 · 杨凌同城水电维修 专用\n只读检测，不改系统分区；模块可随时卸载还原");
+        foot.setText("版本 1.8.1 · 杨凌同城水电维修 专用\n只读检测，不改系统分区；模块可随时卸载还原");
         foot.setTextColor(0xFF55555E);
         foot.setTextSize(11);
         foot.setLineSpacing(dp(3), 1f);
@@ -717,18 +729,21 @@ public class MainActivity extends Activity {
                             btn.setEnabled(true);
                             btn.setText("再检查一次");
                             if (u.code > MY_CODE && u.url.length() > 5) {
+                                updateUrl = u.url;
                                 out.setTextColor(GREEN);
                                 out.setText("发现新版本 v" + u.name + (u.size.length() > 0 ? "（" + u.size + "）" : "")
-                                        + "\n" + u.note);
-                                Button up = button("下载并安装 v" + u.name, 0xFF2C6BFF, 0xFFFFFFFF);
-                                up.setOnClickListener(new View.OnClickListener() {
-                                    public void onClick(View v) { downloadAndInstall(u.url, out); }
-                                });
-                                ((ViewGroup) out.getParent()).addView(up, btnLp());
+                                        + "\n" + u.note + "\n\n点下面的蓝色按钮开始下载安装。");
+                                if (updateBtn != null) {
+                                    updateBtn.setText("立即更新到 v" + u.name + (u.size.length() > 0 ? "（" + u.size + "）" : ""));
+                                    updateBtn.setVisibility(View.VISIBLE);
+                                    updateBtn.setEnabled(true);
+                                }
                             } else if (u.code == 0) {
+                                if (updateBtn != null) updateBtn.setVisibility(View.GONE);
                                 out.setTextColor(ORANGE);
                                 out.setText("更新源信息不完整，稍后再试。");
                             } else {
+                                if (updateBtn != null) updateBtn.setVisibility(View.GONE);
                                 out.setTextColor(GREEN);
                                 out.setText("已是最新版（线上 v" + u.name + "）");
                             }
@@ -739,6 +754,7 @@ public class MainActivity extends Activity {
                         public void run() {
                             btn.setEnabled(true);
                             btn.setText("重试");
+                            if (updateBtn != null) updateBtn.setVisibility(View.GONE);
                             out.setTextColor(ORANGE);
                             out.setText("没连上更新源（" + e.getMessage() + "）\n检查网络后再点一次，或看豆包里我发的最新链接。");
                         }
@@ -749,6 +765,7 @@ public class MainActivity extends Activity {
     }
 
     void downloadAndInstall(final String url, final TextView out) {
+        if (updateBtn != null) { updateBtn.setEnabled(false); updateBtn.setText("正在下载…"); }
         out.setTextColor(GRAY);
         out.setText("开始下载新版…");
         new Thread(new Runnable() {
@@ -776,7 +793,8 @@ public class MainActivity extends Activity {
                     ui.post(new Runnable() {
                         public void run() {
                             out.setTextColor(RED);
-                            out.setText("下载失败：" + e.getMessage());
+                            out.setText("下载失败：" + e.getMessage() + "\n再点一次蓝色按钮重试。");
+                            if (updateBtn != null) { updateBtn.setEnabled(true); updateBtn.setText("重试下载新版"); }
                         }
                     });
                 }

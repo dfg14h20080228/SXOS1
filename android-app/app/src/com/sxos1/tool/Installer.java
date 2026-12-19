@@ -19,10 +19,10 @@ import org.json.JSONObject;
 public class Installer {
 
     /** 完整版（158 MB，含 Winlator）：GitHub 官方发布为主源，短链为备用源 */
-    public static final String MODULE_URL = "https://github.com/dfg14h20080228/SXOS1/releases/download/v1.8.0/SXOS1-full-module.zip";
+    public static final String MODULE_URL = "https://github.com/dfg14h20080228/SXOS1/releases/latest/download/SXOS1-full-module.zip";
     public static final String MODULE_URL_BACKUP = "https://aka.doubaocdn.com/s/5ZVFLN90wa";
     /** 精简版（8 MB，只有金龙开机 + 品牌名） */
-    public static final String MODULE_URL_LITE = "https://github.com/dfg14h20080228/SXOS1/releases/download/v1.8.0/SXOS1-lite-module.zip";
+    public static final String MODULE_URL_LITE = "https://github.com/dfg14h20080228/SXOS1/releases/latest/download/SXOS1-lite-module.zip";
     public static final String MODULE_URL_LITE_BACKUP = "https://aka.doubaocdn.com/s/vswMlHGNYV";
     /** 固定更新源（豆包应用页，链接不变，后台可改内容） */
     public static final String UPDATE_URL = "https://4mjk1jfnym62a.doubao.link/app/app_17m9hkv3e0t/";

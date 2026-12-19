@@ -118,6 +118,22 @@ debugfs -R "cat /system/etc/sxos1/check.sh" "$TMP/i.img" 2>/dev/null | grep -q "
 debugfs -R "cat /system/etc/sxos1/check.sh" "$TMP/i.img" 2>/dev/null | grep -q "Adreno 型号" \
   && ok "体检会报 Adreno 型号并提示 Turnip" || no "体检不报 Adreno"
 
+
+h "6.9 Windows 端与助手版本（r23 新增）"
+debugfs -R "cat /system/etc/sxos1/刷SXOS1-完整系统.bat" "$TMP/i.img" 2>/dev/null | grep -q $'\r' \
+  && ok "刷机 .bat 是 CRLF 行尾（LF 会让 cmd 找不到标签）" || no "刷机 .bat 还是 LF 行尾，Windows 上 goto 会失效"
+debugfs -R "cat /system/etc/sxos1/刷SXOS1-完整系统.bat" "$TMP/i.img" 2>/dev/null | grep -q "tokens=3 delims=:" \
+  && ok "分区大小按第 3 段取（partition-size:system: 值）" || no "分区大小取值段错了"
+debugfs -R "cat /system/etc/sxos1/刷SXOS1-完整系统.bat" "$TMP/i.img" 2>/dev/null | grep -q "is-logical:system" \
+  && ok ".bat 也会判逻辑分区并切 fastbootd" || no ".bat 不切 fastbootd（骁龙会失败）"
+debugfs -R "dump /system/app/SXOS1Check/SXOS1Check.apk $TMP/ck.apk" "$TMP/i.img" 2>/dev/null
+if [ -f "$TMP/ck.apk" ]; then
+  VC=$( (aapt2 dump badging "$TMP/ck.apk" 2>/dev/null || aapt dump badging "$TMP/ck.apk" 2>/dev/null) | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)
+  [ "${VC:-0}" -ge 5 ] && ok "镜像内助手版本 versionCode=$VC（含 ⑤ 修中文方块）" || no "镜像内助手只有 versionCode=${VC:-?}，缺 ⑤ 修中文方块"
+else
+  no "镜像里没能取出助手 apk"
+fi
+
 echo
 echo "════════ 结论：通过 $P 项，不通过 $BAD 项 ════════"
 [ "$BAD" -eq 0 ] && echo "这个包是完整的，可以刷。" || echo "有 $BAD 项没过，别刷，把上面 ✗ 的行发我。"

@@ -168,3 +168,32 @@ GPL-3.0，见 `LICENSE`。（模块目录内沿用 Magisk 模块模板的 GPL-3 
 | 计算器（5+3=8） | 时钟 | 相册 | 设置 |
 | --- | --- | --- | --- |
 | ![](docs/screenshots/calc.png) | ![](docs/screenshots/clock.png) | ![](docs/screenshots/gal.png) | ![](docs/screenshots/set.png) |
+
+## 发布规则：覆盖式更新（每次发版只留最新一套）
+
+仓库只保留 **一个 latest 发布**，每次更新都按「同名先删、再传新的」覆盖，绝不堆旧文件。
+
+```bash
+# 把要发的产物放进一个目录，名字就用资产名，然后一条命令
+bash publish.sh --dir /path/to/产物
+```
+
+`publish.sh` 会依次做四件事，任一步失败立刻停：
+
+1. 拉出 release 现有资产，**凡与本地同名的先删掉**（这就是覆盖，不留两份）
+2. 逐个上传，并校验远端字节数与本地一致
+3. 需要改更新页时加 `--page ... --app-id ... --code 13 --ver 1.x.x --note "..."`，自动改标记、发布、轮询到 `finished`、校验线上标记
+4. 打印线上最终资产清单
+
+固定资产名（白名单，只有这些会被传）：
+
+| 资产 | 内容 |
+|---|---|
+| `SXOS1.apk` | 安装助手（离线一体包：安卓系统层 + 电脑系统都在包里） |
+| `SXOS1-lite-module.zip` | 安卓系统层精简版（8 MB） |
+| `SXOS1-full-module.zip` | 安卓系统层完整版（含 Winlator，158 MB） |
+| `SXOS1-phone-pc.zip` | 手机跑电脑系统脚本（Termux + QEMU） |
+| `SXOS1-scripts-v4.zip` | 电脑端一键刷机/安装脚本 |
+| `SXOS1.iso` | 电脑系统镜像（x86） |
+
+APK 内置的下载地址全部走 `releases/latest/download/<资产名>`，所以**只要按这套名字覆盖，App 里所有入口永远指向最新版**，不需要改代码。

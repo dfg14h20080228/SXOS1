@@ -20,13 +20,20 @@ command -v adb >/dev/null 2>&1 || die "没装 adb。装 Android platform-tools �
 # ── 1. 找设备 ────────────────────────────────────────────
 say "找手机…（先在手机上打开「开发者选项 → USB 调试」，插线后手机会弹授权，点『允许』）"
 adb start-server >/dev/null 2>&1
+UNAUTH_SAID=0
 for i in $(seq 1 30); do
   adb devices 2>/dev/null | awk 'NR>1 && $2=="device"{f=1} END{exit !f}' && break
   if adb devices 2>/dev/null | awk 'NR>1 && $2=="unauthorized"{f=1} END{exit !f}'; then
-    say "手机弹了「允许 USB 调试吗」，去点『允许』（勾选「一律允许」）…"
+    # 只提一次，别刷屏（原来会连刷 30 遍，把有用的信息顶掉）
+    if [ "$UNAUTH_SAID" = "0" ]; then
+      say "手机弹了「允许 USB 调试吗」→ 去手机屏幕点『允许』（勾「一律允许」）。我等你，不再刷屏。"
+      UNAUTH_SAID=1
+    fi
   fi
   sleep 2
-  [ "$i" -eq 30 ] && die "60 秒没连上。检查：数据线是不是只能充电的线 / 驱动 / USB 调试开了没"
+  if [ "$i" -eq 30 ]; then
+    die "60 秒没连上。三种常见原因：① 线只能充电（换数据线）② 电脑没装驱动 ③ 手机锁着屏（解锁再插）"
+  fi
 done
 MODEL=$(adb shell getprop ro.product.model 2>/dev/null | tr -d '\r')
 SDK=$(adb shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r')

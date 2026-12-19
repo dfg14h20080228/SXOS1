@@ -47,12 +47,19 @@ else
 fi
 
 say "顺手看一眼芯片（决定后面刷法和参数）"
-case "$(getprop ro.board.platform 2>/dev/null)" in
-  mt[0-9]*|MT[0-9]*) ok "芯片：联发科天玑（$(getprop ro.board.platform)）—— 刷机走 lk + 双 disable 路线" ;;
-  sm[0-9]*|msm*|sdm*|kona*|lahaina*|kalama*|crow*|pineapple*)
-      ok "芯片：高通骁龙（$(getprop ro.board.platform)）—— 刷机走 fastbootd 路线" ;;
-  *) wn "芯片判不出（$(getprop ro.board.platform)），刷机脚本会再问你一次" ;;
-esac
+# 注意：这里必须走 adb 取，不能直接调 getprop —— getprop 是手机上的命令，电脑上没有
+PLAT=$(g ro.board.platform)
+if [ -z "$PLAT" ]; then
+  wn "芯片读不到（ro.board.platform 为空），刷机脚本会再问你一次"
+else
+  case "$PLAT" in
+    mt[0-9]*|MT[0-9]*) ok "芯片：联发科天玑（$PLAT）—— 刷机走 lk + 双 disable 路线" ;;
+    sm[0-9]*|msm*|sdm*|kona*|lahaina*|kalama*|crow*|pineapple*|qcom*)
+        ok "芯片：高通骁龙（$PLAT）—— 刷机走 fastbootd 路线" ;;
+    exynos*) ok "芯片：三星 Exynos（$PLAT）—— 本包未针对性适配，谨慎" ;;
+    *) wn "芯片：$PLAT（非常见代号），按通用流程走" ;;
+  esac
+fi
 
 say "检查 4/4：能不能解锁 Bootloader（最常卡在这里）"
 case "$(echo "$BRAND $MODEL" | tr 'A-Z' 'a-z')" in

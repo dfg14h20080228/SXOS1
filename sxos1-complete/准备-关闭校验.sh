@@ -9,7 +9,19 @@ die(){ printf '\033[1;31m[SXOS1] %s\033[0m\n' "$*"; exit 1; }
 command -v adb >/dev/null 2>&1 || die "没装 adb，先装 Android platform-tools"
 
 say "1) 手机开机、连电脑、打开「USB 调试」，等设备授权…"
-adb wait-for-device
+# adb wait-for-device 没设备时会一直卡着（macOS 也没有 timeout 命令），
+# 改成自己数秒，卡住 60 秒就明确告诉你卡在哪一步
+WAITED=0
+while [ "$WAITED" -lt 30 ]; do
+  if adb devices 2>/dev/null | awk 'NR>1 && $2=="device"{f=1} END{exit !f}'; then break; fi
+  if adb devices 2>/dev/null | awk 'NR>1 && $2=="unauthorized"{f=1} END{exit !f}'; then
+    [ "$WAITED" = "0" ] && say "   手机屏幕上有「允许 USB 调试」→ 点允许（勾一律允许）"
+  fi
+  WAITED=$((WAITED+1)); sleep 2
+done
+if ! adb devices 2>/dev/null | awk 'NR>1 && $2=="device"{f=1} END{exit !f}'; then
+  die "60 秒没等到可用设备。查：数据线（能充电不等于能传数据）/ 驱动 / 手机是否锁屏 / USB 调试是否开着"
+fi
 adb devices
 MODEL=$(adb shell getprop ro.product.model 2>/dev/null | tr -d '\r')
 BUILD=$(adb shell getprop ro.build.display.id 2>/dev/null | tr -d '\r')

@@ -1,63 +1,96 @@
 #!/bin/bash
 # SXOS1 完整系统镜像 · 一键刷入（macOS / Linux）
+# 设计原则：能提前发现的问题，绝不留到刷到一半才炸。
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 IMG="$HERE/SXOS1-system-arm64.img"
 XZ="$IMG.xz"
+NO_WIPE=0
+[ "${1:-}" = "--no-wipe" ] && NO_WIPE=1
 
 say(){ printf '\033[1;36m[SXOS1]\033[0m %s\n' "$*"; }
-die(){ printf '\033[1;31m[SXOS1]\033[0m %s\n' "$*"; exit 1; }
+ok(){  printf '\033[1;32m  ✓\033[0m %s\n' "$*"; }
+die(){ printf '\033[1;31m[SXOS1] %s\033[0m\n' "$*"; exit 1; }
 
 command -v fastboot >/dev/null 2>&1 || die "没装 fastboot，先装 Android platform-tools"
 
-# 1. 解压
+# ── 1. 解压 ──────────────────────────────────────────────
 if [ ! -f "$IMG" ]; then
-  [ -f "$XZ" ] || die "找不到 $XZ"
-  say "解压镜像（3 GB，几分钟）…"
-  xz -dk -T0 "$XZ" || die "解压失败"
+  [ -f "$XZ" ] || die "找不到 $XZ（或已解压的 $IMG）"
+  say "校验压缩包…（不通过说明下载残缺，别刷）"
+  xz -t "$XZ" || die "压缩包损坏，重新下载"
+  say "解压镜像（解压后 2.6 GB，几分钟）…"
+  xz -dk -T0 "$XZ" || die "解压失败（磁盘空间够吗？要 3 GB 以上）"
 fi
-say "镜像就绪：$(du -h "$IMG" | cut -f1)"
 
-# 校验：包不完整就不刷（刷一半是最容易出砖的情况）
+# ── 2. 三重自检：哈希 / 体积 / ext4 头 ───────────────────
 if [ -f "$XZ" ] && [ -f "$HERE/SHA256SUMS" ]; then
-  say "校验镜像完整性…"
-  ( cd "$HERE" && grep -F "$(basename "$XZ")" SHA256SUMS | sha256sum -c - ) || die "校验不通过：包损坏，重新下载"
+  say "校验 SHA256…"
+  ( cd "$HERE" && grep -F "$(basename "$XZ")" SHA256SUMS | sha256sum -c - ) || die "哈希不符：包坏了，重新下载"
+  ok "哈希一致"
 fi
 
-# 2. 等设备进 bootloader
-say "手机进 fastboot：关机后按住 音量下+电源，或 adb reboot bootloader"
+SIZE=$(wc -c < "$IMG")
+[ "$SIZE" -gt 1000000000 ] || die "镜像只有 $SIZE 字节，明显不完整"
+# ext4 超级块魔数 0x53EF 在偏移 1080；读不到就不是 ext4，刷进去必砖
+MAGIC=$(dd if="$IMG" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')
+[ "$MAGIC" = "53ef" ] || die "镜像不是合法 ext4（魔数 $MAGIC），文件下坏了"
+ok "镜像完整：$((SIZE/1024/1024)) MB，ext4 头正常"
+
+# ── 3. 等设备 ────────────────────────────────────────────
+say "手机进 fastboot：关机后按住 音量下+电源；或 adb reboot bootloader"
 for i in $(seq 1 60); do
-  if fastboot devices 2>/dev/null | grep -q .; then break; fi
+  fastboot devices 2>/dev/null | grep -q . && break
   sleep 2
-  [ $i -eq 60 ] && die "没检测到 fastboot 设备"
+  [ "$i" -eq 60 ] && die "60 秒没检测到 fastboot 设备（驱动 / 数据线 / 是否已解锁？）"
 done
 fastboot devices
-say "已连接。注意：接下来会清空 data（加 --no-wipe 可跳过），10 秒内可 Ctrl+C 取消"; sleep 10
+SLOT=$(fastboot getvar current-slot 2>&1 | awk -F': *' '/current-slot/{print $2}')
+[ -n "${SLOT:-}" ] && say "当前槽位：$SLOT" || say "机型无 A/B 槽位（单系统分区）"
 
-# 3. 关校验（有原厂 vbmeta 时才做）
+# ── 4. 解锁状态 ──────────────────────────────────────────
+UNLOCKED=$(fastboot getvar unlocked 2>&1 | awk -F': *' '/unlocked/{print $2}')
+[ "${UNLOCKED:-}" = "no" ] && die "Bootloader 没解锁。先开「OEM 解锁」，再 fastboot flashing unlock（会清数据）"
+
+say "接下来会清空 data（加 --no-wipe 可跳过），10 秒内可 Ctrl+C"
+[ "$NO_WIPE" -eq 0 ] && sleep 10
+
+# ── 5. 关校验（只有放了原厂 vbmeta 才做）─────────────────
 if [ -f "$HERE/vbmeta.img" ]; then
-  say "关闭 verity（用同目录 vbmeta.img）"
-  fastboot --disable-verity --disable-verification flash vbmeta "$HERE/vbmeta.img" || \
-    say "vbmeta 刷写失败，继续（部分机型不需要这步）"
+  say "关闭 verity / verification（用同目录 vbmeta.img）"
+  fastboot --disable-verity --disable-verification flash vbmeta "$HERE/vbmeta.img" \
+    || say "vbmeta 刷写失败，继续（部分机型不需要这步）"
 else
-  say "同目录没放 vbmeta.img，跳过关校验（多数机型可直接刷，报错再说）"
+  say "没放 vbmeta.img，跳过（报 verity 错就补一个原厂 vbmeta.img）"
 fi
 
-# 4. 动态分区机型先删逻辑分区
-say "尝试删除 product 逻辑分区（非动态分区机型会报错，忽略即可）"
+# ── 6. 先腾空间，再判断装不装得下 ────────────────────────
+say "尝试删除 product 逻辑分区腾空间（非动态分区机型报错可忽略）"
 fastboot delete-logical-partition product_a >/dev/null 2>&1
 fastboot delete-logical-partition product_b >/dev/null 2>&1
 
-# 5. 刷系统
-say "刷入系统分区（3 GB，USB 2.0 大约 5~15 分钟，别拔线）"
-fastboot flash system "$IMG" || die "刷写失败：检查分区名是否为 system、BL 是否解锁"
+PSIZE_KB=$(fastboot getvar partition-size:system 2>&1 | awk -F': *' '/partition-size/{print $2}')
+if [ -n "${PSIZE_KB:-}" ] && [ "$PSIZE_KB" -gt 0 ] 2>/dev/null; then
+  PSIZE_MB=$((PSIZE_KB / 1024)); IMG_MB=$((SIZE / 1024 / 1024))
+  say "system 分区 $PSIZE_MB MB / 镜像 $IMG_MB MB"
+  [ "$IMG_MB" -gt "$PSIZE_MB" ] && die "装不下：镜像比分区大 $((IMG_MB - PSIZE_MB)) MB。这机器只能走轻量版模块（Magisk 装，不占 system 分区）"
+  ok "分区够大，余量 $((PSIZE_MB - IMG_MB)) MB"
+else
+  say "读不到分区大小（部分机型不支持），直接刷"
+fi
 
-# 6. 清数据 + 重启
-if [ "${1:-}" = "--no-wipe" ]; then
-  say "按 --no-wipe 跳过清数据（跨版本升级可这样，首次刷不建议）"
+# ── 7. 刷 ────────────────────────────────────────────────
+say "刷入系统分区（2.6 GB，USB2 大约 5~15 分钟，中途别拔线、别锁屏）"
+fastboot flash system "$IMG" || die "刷写失败：确认分区名是 system、BL 已解锁、数据线接触良好"
+
+# ── 8. 清数据重启 ────────────────────────────────────────
+if [ "$NO_WIPE" -eq 1 ]; then
+  say "按 --no-wipe 跳过清数据（首次刷强烈建议清）"
 else
   say "清空 data 并重启"
   fastboot -w || fastboot erase userdata
 fi
 fastboot reboot
-say "完成。首次开机 3~8 分钟（要重新生成缓存），耐心等。"
+say "完成。首次开机 3~8 分钟（重建缓存，会黑屏/转圈，别断电）。"
+say "进系统后：应用列表 → Winlator → 新建容器 → 装 exe；apk 直接点开装。"
+say "哪一步报错，把那几行输出发我。"

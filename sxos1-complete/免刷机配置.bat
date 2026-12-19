@@ -75,6 +75,12 @@ adb push "%TEMP%\sxos1.txt" "/sdcard/SXOS1/PCSoftware/放这里.txt" >nul 2>&1
 echo    OK
 
 echo.
+echo.
+echo [4.5/6] 准备中文字体（修中文方块）...
+adb shell mkdir -p /sdcard/SXOS1/Fonts >nul 2>&1
+if exist "NotoSansSC-Regular.ttf" adb push "NotoSansSC-Regular.ttf" /sdcard/SXOS1/Fonts/NotoSansSC-Regular.ttf >nul 2>&1
+echo    已放好（没有该文件就用助手 App 的 ⑤ 修中文方块）
+
 echo [5/6] 授予全盘访问（这是能不能读到你 exe 的关键）...
 adb shell appops set com.winlator MANAGE_EXTERNAL_STORAGE allow >nul 2>&1
 adb shell pm grant com.winlator android.permission.READ_EXTERNAL_STORAGE >nul 2>&1

@@ -121,6 +121,19 @@ public class MainActivity extends Activity {
         });
         root.addView(dl);
 
+        Button font = new Button(this);
+        font.setText("⑤ 修中文方块（把中文字体放进 SXOS1/Fonts）");
+        font.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                String r = installCjkFont();
+                status.setText(r);
+                if (r.startsWith("字体已就绪")) {
+                    toast("接着在容器里把字体拷到 C:\\windows\\Fonts，再双击 修中文.reg");
+                }
+            }
+        });
+        root.addView(font);
+
         Button open = new Button(this);
         open.setText("④ 打开 Winlator");
         open.setOnClickListener(new View.OnClickListener() {
@@ -160,6 +173,40 @@ public class MainActivity extends Activity {
                 runChecks();
             }
         }).start();
+    }
+
+
+    // ══════════ 中文字体（Wine 里没中文字体会全是方块） ══════════
+
+    /** 返回给用户看的一句话 */
+    private String installCjkFont() {
+        File dir = new File(Environment.getExternalStorageDirectory(), "SXOS1/Fonts");
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            return "放不进去 —— 先点「★ 一键部署」开全盘访问，再回来点这个。";
+        }
+        int okCount = 0;
+        okCount += copyAsset("NotoSansSC-Regular.ttf", new File(dir, "NotoSansSC-Regular.ttf"));
+        okCount += copyAsset("FixChinese.reg", new File(dir, "修中文.reg"));
+        if (okCount == 0) return "资源拷贝失败，重装一次助手再试。";
+        return "字体已就绪：" + dir.getAbsolutePath()
+                + "\n下一步（在 Winlator 容器里）：1) 把 NotoSansSC-Regular.ttf 拷到 C:\\windows\\Fonts"
+                + "  2) 双击 修中文.reg 点「是」  3) 关掉容器重开。以后中文就不方块了。";
+    }
+
+    private int copyAsset(String name, File dst) {
+        try {
+            if (dst.exists() && dst.length() > 1024) return 1;
+            InputStream in = getAssets().open(name);
+            FileOutputStream out = new FileOutputStream(dst);
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            out.close();
+            in.close();
+            return 1;
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     // ══════════ 部署动作 ══════════

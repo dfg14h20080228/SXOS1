@@ -62,6 +62,24 @@ printf '%s\n' \
  | adb shell "cat > '/sdcard/SXOS1/PCSoftware/放这里.txt'" 2>/dev/null
 ok "目录就绪"
 
+# ── 4.5 中文字体（Wine 没字体 → 中文全是方块）───────────
+say "准备中文字体（修中文方块用）…"
+adb shell mkdir -p /sdcard/SXOS1/Fonts >/dev/null 2>&1
+if [ -f "$HERE/NotoSansSC-Regular.ttf" ]; then
+  adb push "$HERE/NotoSansSC-Regular.ttf" /sdcard/SXOS1/Fonts/NotoSansSC-Regular.ttf >/dev/null 2>&1
+fi
+if [ -f "$HERE/修中文.reg" ]; then
+  adb push "$HERE/修中文.reg" "/sdcard/SXOS1/Fonts/修中文.reg" >/dev/null 2>&1
+fi
+if [ ! -f "$HERE/NotoSansSC-Regular.ttf" ]; then
+  # 本地没有就从手机系统里拿（每台 Android 都有中文字体）
+  adb shell 'cp /system/fonts/NotoSansCJK-Regular.ttc /sdcard/SXOS1/Fonts/NotoSansCJK-Regular.ttc' >/dev/null 2>&1
+fi
+CNT=$(adb shell ls /sdcard/SXOS1/Fonts 2>/dev/null | tr -d '\r' | grep -c .)
+[ "${CNT:-0}" -gt 0 ] && ok "字体已放到 /sdcard/SXOS1/Fonts（$CNT 个文件）" \
+  || no "字体没进去，可用助手 App 的「⑤ 修中文方块」补"
+
+
 # ── 5. 关键一步：给 Winlator 全盘访问 ────────────────────
 # MANAGE_EXTERNAL_STORAGE 是 appop，不是普通权限，必须这么写；
 # 少了这一步，Winlator 里看不到你放的 exe。

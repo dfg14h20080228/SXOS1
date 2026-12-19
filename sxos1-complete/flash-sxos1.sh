@@ -51,12 +51,55 @@ DEV_BOOT=$(fastboot getvar version-bootloader 2>&1 | awk -F': *' '/version-bootl
 SLOT=$(fastboot getvar current-slot 2>&1 | awk -F': *' '/current-slot/{print $2}')
 [ -n "${SLOT:-}" ] && say "当前槽位：$SLOT" || say "机型无 A/B 槽位（单系统分区）"
 
+
+# ── 3.5 芯片平台：骁龙 和 天玑 刷法不一样，先判清楚 ─────
+# 骁龙(sm/msm/qcom)：system 在 super 里 → 必须在 fastbootd 里刷
+# 天玑(mt/MTK)：lk 对 vbmeta 的校验更死，且必须先关 verity，否则必卡 logo
+SOC=""
+PLATFORM=""
+# 优先从已开机设备取（更准），取不到就按机型代号猜
+PLATFORM=$(adb shell getprop ro.board.platform 2>/dev/null | tr -d '\r\n')
+case "$PLATFORM" in
+  mt[0-9]*|MT[0-9]*)   SOC="mtk";;
+  sm[0-9]*|msm*|sdm*|kona*|lahaina*|kalama*|crow*|pineapple*) SOC="qcom";;
+esac
+if [ -z "$SOC" ]; then
+  case "$(printf '%s' "${DEV_MODEL:-}${DEV_BOOT:-}" | tr 'A-Z' 'a-z')" in
+    *mt*|*k6*|*k8*) SOC="mtk";;
+    *sm*|*msm*|*qcom*|*adreno*) SOC="qcom";;
+  esac
+fi
+if [ -z "$SOC" ]; then
+  printf '\033[1;33m[SXOS1] 判不出是骁龙还是天玑。选一下：1) 骁龙  2) 天玑  3) 不确定（按通用走）\033[0m\n'
+  printf '选择 [1/2/3]: '; read -r PICK
+  case "$PICK" in 1) SOC=qcom;; 2) SOC=mtk;; *) SOC="";; esac
+fi
+case "$SOC" in
+  qcom) say "芯片：高通骁龙${PLATFORM:+（$PLATFORM）} —— 走 fastbootd 路线";;
+  mtk)  say "芯片：联发科天玑${PLATFORM:+（$PLATFORM）} —— 走 lk+关verity 路线";;
+  *)    say "芯片：未判定，按通用流程走（出错就看下面提示）";;
+esac
+
 # ── 4. 解锁状态 ──────────────────────────────────────────
 UNLOCKED=$(fastboot getvar unlocked 2>&1 | awk -F': *' '/unlocked/{print $2}')
 [ "${UNLOCKED:-}" = "no" ] && die "Bootloader 没解锁。先开「OEM 解锁」，再 fastboot flashing unlock（会清数据）"
 
 say "接下来会清空 data（加 --no-wipe 可跳过），10 秒内可 Ctrl+C"
 [ "$NO_WIPE" -eq 0 ] && sleep 10
+
+# ── 4.5 骁龙专属：system 是否在 super 里（是就必须进 fastbootd）──
+if [ "$SOC" = "qcom" ]; then
+  LOGICAL=$(fastboot getvar is-logical:system 2>&1 | awk -F': *' '/is-logical:system/{print $2}' | head -1)
+  if [ "${LOGICAL:-}" = "yes" ]; then
+    say "system 是逻辑分区 → 正在切到 fastbootd 模式"
+    fastboot reboot fastboot 2>/dev/null || true
+    sleep 8
+    for i in $(seq 1 20); do
+      fastboot devices 2>/dev/null | grep -q . && break; sleep 2
+    done
+    say "已进入 fastbootd（屏幕会显示 FASTBOOTD）"
+  fi
+fi
 
 # ── 5. 关校验：这一步不做，改过的系统镜像大概率起不来 ────
 # 原理：SXOS1 的 system 是重新打包的，没有 AVB 签名链；
@@ -74,6 +117,10 @@ else
     1) 下你这台机型的「原厂固件包」（官网/售后渠道的线刷包）
     2) 包里找 vbmeta.img（小米：images/vbmeta.img；Pixel：原厂 factory 包里的 vbmeta.img）
     3) 把它放到本脚本同一个文件夹，重跑
+  天玑 A/B 机型（有 vbmeta_system 分区的）如果刷完仍卡 logo：
+     fastboot --disable-verity --disable-verification flash vbmeta_system vbmeta_system.img
+     （vbmeta_system.img 同样要你机器原厂的）
+
   不刷 vbmeta 也能试：有些机器 BL 解锁后默认已关闭校验，直接刷就能起；
   起了就不用管，卡第一屏就是缺这一步。
 TIP

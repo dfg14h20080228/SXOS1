@@ -94,6 +94,19 @@ debugfs -R "cat /system/etc/sxos1/check.sh" "$TMP/i.img" 2>/dev/null | grep -q "
   && ok "体检里带 /sdcard 实写测试" \
   || no "体检没有写盘测试，目录建了也可能写不进去"
 
+
+h "6.7 骁龙 / 天玑 适配（r18 新增）"
+debugfs -R "cat /system/etc/sxos1/firstboot.sh" "$TMP/i.img" 2>/dev/null | grep -q "ro.board.platform" \
+  && ok "开机脚本会读芯片代号（ro.board.platform）" || no "没做芯片识别"
+debugfs -R "cat /system/etc/sxos1/firstboot.sh" "$TMP/i.img" 2>/dev/null | grep -q "debug.hwui.renderer skiagl" \
+  && ok "天玑走 GLES 渲染（Mali 的 Vulkan 多为半残）" || no "天玑没做渲染器适配"
+debugfs -R "cat /system/etc/sxos1/firstboot.sh" "$TMP/i.img" 2>/dev/null | grep -q "SXOS1/SOC.txt" \
+  && ok "会输出平台报告 /sdcard/SXOS1/SOC.txt" || no "没有平台报告"
+debugfs -R "cat /system/etc/sxos1/check.sh" "$TMP/i.img" 2>/dev/null | grep -q "芯片平台" \
+  && ok "体检里报芯片平台与 GPU 后端" || no "体检不报平台"
+debugfs -R "cat /system/etc/sxos1/check.sh" "$TMP/i.img" 2>/dev/null | grep -q "软件渲染" \
+  && ok "GPU 掉到软件渲染会红字报警（卡顿的根因）" || no "没有软件渲染告警"
+
 echo
 echo "════════ 结论：通过 $P 项，不通过 $BAD 项 ════════"
 [ "$BAD" -eq 0 ] && echo "这个包是完整的，可以刷。" || echo "有 $BAD 项没过，别刷，把上面 ✗ 的行发我。"

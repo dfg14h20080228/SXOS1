@@ -50,7 +50,7 @@ WSZ=$(debugfs -R "stat /system/app/Winlator/Winlator.apk" "$TMP/i.img" 2>/dev/nu
 N=$(debugfs -R "ls /system/app/Winlator/lib/arm64" "$TMP/i.img" 2>/dev/null | tr -s ' ' '\n' | grep -c '\.so$')
 [ "$N" -ge 35 ] && ok "原生库 $N 个（少一个就一点就崩）" || no "原生库只有 $N 个（应 ≥35）"
 
-h "6. 开机自愈 / 说明书 / 自检"
+h "6. 开机自愈 / 说明书 / 自检 / 字体"
 for f in /system/etc/init/sxos1.rc /system/etc/sxos1/firstboot.sh /system/etc/sxos1/check.sh \
          /system/etc/sxos1/readme.txt /system/etc/sxos1/装电脑软件教程.txt /system/etc/sxos1/SXOS1.iso \
          /system/etc/sxos1/Fonts/NotoSansSC-Regular.ttf /system/etc/sxos1/Fonts/Fix-Chinese.bat \
@@ -59,6 +59,21 @@ for f in /system/etc/init/sxos1.rc /system/etc/sxos1/firstboot.sh /system/etc/sx
 done
 debugfs -R "stat /system/etc/sxos1/firstboot.sh" "$TMP/i.img" 2>/dev/null | grep -q "system_file" \
   && ok "SELinux 标签 system_file（没标签系统读不到）" || no "firstboot.sh 缺 SELinux 标签"
+
+
+h "6.5 系统模块与必备组件（缺了装机就没法装 apk / 权限页会崩）"
+for m in com.android.permission.capex com.android.mediaprovider.capex com.android.art.capex; do
+  debugfs -R "stat /system/apex/$m" "$TMP/i.img" 2>/dev/null | grep -q "Inode:" \
+    && ok "模块在：$m" || no "缺模块：$m"
+done
+for a in /system/system_ext/priv-app/Settings /system/system_ext/priv-app/SystemUI \
+         /system/system_ext/priv-app/Launcher3QuickStep /system/priv-app/PackageInstaller \
+         /system/priv-app/DocumentsUI; do
+  debugfs -R "stat $a" "$TMP/i.img" 2>/dev/null | grep -q "Inode:" && ok "组件在：${a##*/}" || no "缺组件：$a"
+done
+for b in /system/bin/pm /system/bin/appops /system/bin/settings /system/bin/sh; do
+  debugfs -R "stat $b" "$TMP/i.img" 2>/dev/null | grep -q "Inode:" && ok "命令在：$b" || no "缺命令：$b"
+done
 
 h "7. 助手 App"
 A=$(debugfs -R "stat /system/app/SXOS1Check/SXOS1Check.apk" "$TMP/i.img" 2>/dev/null | sed -n 's/.*Size: *\([0-9][0-9]*\).*/\1/p' | head -1)

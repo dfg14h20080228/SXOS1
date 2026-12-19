@@ -15,6 +15,13 @@ cp /system/etc/sxos1/装电脑软件教程.txt /sdcard/SXOS1/装电脑软件教�
 chmod 0755 /sdcard/SXOS1/自检.sh 2>/dev/null
 log "投放目录 /sdcard/SXOS1/PCSoftware 就绪"
 
+# 1.5) 中文字体 + 一键修中文（Wine 里没字体，中文全是方块）
+mkdir -p /sdcard/SXOS1/Fonts 2>/dev/null
+for f in NotoSansSC-Regular.ttf FixChinese.reg 修中文.reg Fix-Chinese.bat Test-Win.bat; do
+  [ -f "/sdcard/SXOS1/Fonts/$f" ] || cp "/system/etc/sxos1/Fonts/$f" "/sdcard/SXOS1/Fonts/$f" 2>/dev/null
+done
+log "Fonts/ 已就绪（双击 Fix-Chinese.bat 修中文方块）"
+
 # 2) Winlator 全盘访问（这是它能不能读到你 exe 的关键，默认权限不够）
 if pm list packages 2>/dev/null | grep -q com.winlator; then
   appops set com.winlator MANAGE_EXTERNAL_STORAGE allow 2>/dev/null
@@ -24,6 +31,15 @@ if pm list packages 2>/dev/null | grep -q com.winlator; then
   log "Winlator 全盘访问已授予"
 else
   log "警告：没找到 com.winlator，预装可能失败"
+fi
+
+# 2.5) 给 SXOS1 助手自己授权 —— 这样"⑤ 修中文方块"不用你进设置页也能用
+if pm list packages 2>/dev/null | grep -q com.sxos1.check; then
+  appops set com.sxos1.check MANAGE_EXTERNAL_STORAGE allow 2>/dev/null
+  pm grant com.sxos1.check android.permission.READ_EXTERNAL_STORAGE 2>/dev/null
+  pm grant com.sxos1.check android.permission.WRITE_EXTERNAL_STORAGE 2>/dev/null
+  pm grant com.sxos1.check android.permission.POST_NOTIFICATIONS 2>/dev/null
+  log "SXOS1 助手 已获全盘访问"
 fi
 
 # 3) 允许装未知来源 apk（文件管理器点开就能装）

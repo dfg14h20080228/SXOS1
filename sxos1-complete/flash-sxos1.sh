@@ -58,13 +58,27 @@ UNLOCKED=$(fastboot getvar unlocked 2>&1 | awk -F': *' '/unlocked/{print $2}')
 say "接下来会清空 data（加 --no-wipe 可跳过），10 秒内可 Ctrl+C"
 [ "$NO_WIPE" -eq 0 ] && sleep 10
 
-# ── 5. 关校验（只有放了原厂 vbmeta 才做）─────────────────
+# ── 5. 关校验：这一步不做，改过的系统镜像大概率起不来 ────
+# 原理：SXOS1 的 system 是重新打包的，没有 AVB 签名链；
+# 设备那边会校验失败 → 卡开机第一屏。必须把 vbmeta 的校验关掉，
+# 而 vbmeta 是「每台机器各自的原厂文件」，不能通用，所以只能你自己放。
 if [ -f "$HERE/vbmeta.img" ]; then
   say "关闭 verity / verification（用同目录 vbmeta.img）"
   fastboot --disable-verity --disable-verification flash vbmeta "$HERE/vbmeta.img" \
-    || say "vbmeta 刷写失败，继续（部分机型不需要这步）"
+    || die "vbmeta 刷写失败。检查：BL 是否解锁、vbmeta.img 是否这台机器的原厂包"
+  ok "校验已关闭"
 else
-  say "没放 vbmeta.img，跳过（报 verity 错就补一个原厂 vbmeta.img）"
+  printf '\033[1;33m[SXOS1] 缺少 vbmeta.img —— 这一步不做，刷完可能卡在第一屏\033[0m\n'
+  cat <<'TIP'
+  怎么拿到你自己机器的 vbmeta.img：
+    1) 下你这台机型的「原厂固件包」（官网/售后渠道的线刷包）
+    2) 包里找 vbmeta.img（小米：images/vbmeta.img；Pixel：原厂 factory 包里的 vbmeta.img）
+    3) 把它放到本脚本同一个文件夹，重跑
+  不刷 vbmeta 也能试：有些机器 BL 解锁后默认已关闭校验，直接刷就能起；
+  起了就不用管，卡第一屏就是缺这一步。
+TIP
+  say "10 秒内按 Ctrl+C 中止；继续则跳过 vbmeta"
+  sleep 10
 fi
 
 # ── 6. 先腾空间，再判断装不装得下 ────────────────────────

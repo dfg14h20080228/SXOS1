@@ -5,7 +5,7 @@ ok(){ echo "✓ $1"; pass=$((pass+1)); }
 no(){ echo "✗ $1"; fail=$((fail+1)); }
 wn(){ echo "! $1"; warn=$((warn+1)); }
 
-echo "===== SXOS1 体检 v4 ====="
+echo "===== SXOS1 体检 v6 ====="
 
 # 1 系统标识
 ID=$(getprop ro.build.display.id)
@@ -87,6 +87,30 @@ if [ -n "$DF" ] && [ "$DF" -lt 2097152 ] 2>/dev/null; then
 else
   ok "data 空间够 Winlator 解压（≥2GB）"
 fi
+
+
+# 15 中文字体与一键修中文（Wine 没字体会全方块）
+if [ -f /sdcard/SXOS1/Fonts/NotoSansSC-Regular.ttf ]; then
+  FSZ=$(ls -l /sdcard/SXOS1/Fonts/NotoSansSC-Regular.ttf 2>/dev/null | awk '{print $4}')
+  if [ "${FSZ:-0}" -gt 10000000 ] 2>/dev/null; then
+    ok "中文字体在位（$((FSZ/1024/1024)) MB）"
+  else
+    no "中文字体不完整（${FSZ:-0} 字节，应 16 MB）"
+  fi
+else
+  no "缺中文字体 —— 助手点「⑤ 修中文方块」，或双击 /sdcard/SXOS1/Fonts 里的 Fix-Chinese.bat"
+fi
+[ -f /sdcard/SXOS1/Fonts/Fix-Chinese.bat ] && ok "一键修中文脚本在位" || wn "缺 Fix-Chinese.bat"
+[ -f /sdcard/SXOS1/Fonts/Test-Win.bat ] && ok "Windows 自检脚本在位" || wn "缺 Test-Win.bat"
+
+
+# 16 系统模块（权限页、媒体库都在 apex 里，缺了会"设置闪退/相册空"）
+for m in com.android.permission.capex com.android.mediaprovider.capex com.android.art.capex; do
+  [ -f "/system/apex/$m" ] && ok "系统模块：$m" || no "缺系统模块：$m"
+done
+# 17 助手自己的全盘访问（决定「⑤ 修中文方块」能不能直接用）
+AO2=$(appops get com.sxos1.check MANAGE_EXTERNAL_STORAGE 2>/dev/null)
+echo "$AO2" | grep -q allow && ok "SXOS1 助手 全盘访问：已允许" || wn "SXOS1 助手 全盘访问：未允许（可 adb shell appops set com.sxos1.check MANAGE_EXTERNAL_STORAGE allow）"
 
 echo "-----"
 echo "通过 $pass 项 / 警告 $warn 项 / 不通过 $fail 项"

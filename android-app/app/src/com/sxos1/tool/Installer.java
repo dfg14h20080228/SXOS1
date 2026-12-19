@@ -39,7 +39,7 @@ public class Installer {
     public static final String MODULE_ID = "sxos1system";
 
     /** 内置资产：APK 自己带着系统层和电脑系统，断网也能装 */
-    public static final String ASSET_MODULE = "SXOS1-lite-module.zip";
+    public static final String ASSET_MODULE = "SXOS1-full-module.zip";
     public static final String ASSET_ISO = "SXOS1.iso";
     public static final String ASSET_PHONE_PC = "run-sxos1.sh";
 

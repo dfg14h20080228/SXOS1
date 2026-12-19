@@ -1,6 +1,6 @@
 SKIPUNZIP=0
 ui_print "****************************************"
-ui_print "  SXOS1 系统层 v2.1"
+ui_print "  SXOS1 系统层 v2.3"
 ui_print "  1. 金龙开机画面"
 ui_print "  2. 机型号显示 SXOS1"
 ui_print "  3. 预装 Winlator（跑 Windows 程序）"

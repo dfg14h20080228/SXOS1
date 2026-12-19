@@ -69,8 +69,8 @@ public class MainActivity extends Activity {
     String iName = "SXOS1-精简版.zip";
     long iMin = 6L * 1024 * 1024;
     static final int REQ_SAVE = 1001;
-    static final int MY_CODE = 13;
-    static final String MY_NAME = "1.11.0";
+    static final int MY_CODE = 14;
+    static final String MY_NAME = "1.12.0";
     static final String CH_ID = "dl";
 
     @Override
@@ -314,11 +314,11 @@ public class MainActivity extends Activity {
         content.addView(cU, cardLp());
 
         // 卡片：离线一体包（APK 里自带安卓系统层 + 电脑系统，断网也能装）
-        LinearLayout cAll = card("离线一体包（安卓 + 电脑系统都在这个 APK 里）",
-                "系统层 8 MB 和电脑系统镜像 1.5 MB 已经打进安装包，不用联网下载、不怕链接失效。"
-                        + "装完系统层重启就是安卓；电脑系统可以导出到手机里用 Termux 跑，也能拷到电脑上引导。");
+        LinearLayout cAll = card("一体包：一个系统，安卓软件 + 电脑软件都能用",
+                "完整系统层（158 MB，含 Windows 兼容层 Winlator）和电脑系统镜像 1.5 MB 都打进这个 APK 了，断网也能装。"
+                        + "刷完重启：安卓软件照常装；Windows 的 exe/msi 打开 Winlator 装；电脑系统还能导出到 PC 原生跑。");
         final TextView cAllout = bodyText("内置清单：\n"
-                + "· 安卓系统层 v2.2（8 MB，需 root / Magisk）\n"
+                + "· 完整系统层 v2.3（158 MB，含 Winlator，需 root / Magisk）\n"
                 + "· 电脑系统 SXOS1.iso（1.5 MB，QEMU / VMware / U 盘都能引导）\n"
                 + "· 手机跑电脑系统脚本 run-sxos1.sh（3 KB，Termux 里一条命令）");
         cAll.addView(cAllout);
@@ -329,7 +329,7 @@ public class MainActivity extends Activity {
         alp.topMargin = dp(10);
         cAll.addView(barAll, alp);
 
-        final Button bAll = button("离线装安卓系统层（不联网）", 0xFF2C6BFF, 0xFFFFFFFF);
+        final Button bAll = button("一键刷入完整系统（不联网，158 MB 已内置）", 0xFF2C6BFF, 0xFFFFFFFF);
         bAll.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { startOfflineInstall(bAll, cAllout, barAll); }
         });
@@ -594,7 +594,7 @@ public class MainActivity extends Activity {
                         public void run() {
                             out.setTextColor(RED);
                             out.setText("✗ 已拦截：这台手机不是 ARM64 架构。\nSXOS1 系统层只支持 ARM64（骁龙/天玑），装了也起不来。");
-                            resetInstallButton(btn, "离线装安卓系统层（不联网）", out, bar);
+                            resetInstallButton(btn, "一键刷入完整系统（不联网）", out, bar);
                             bar.setVisibility(View.GONE);
                         }
                     });
@@ -607,7 +607,7 @@ public class MainActivity extends Activity {
                             out.setText("✗ 这台手机没有 root，装不了系统层。\n\n两条路：\n"
                                     + "1）先装 Magisk 给手机 root\n"
                                     + "2）不用 root 也能玩电脑系统：点下面「导出电脑系统」+「导出脚本」，用 Termux 跑");
-                            resetInstallButton(btn, "离线装安卓系统层（不联网）", out, bar);
+                            resetInstallButton(btn, "一键刷入完整系统（不联网）", out, bar);
                             bar.setVisibility(View.GONE);
                         }
                     });
@@ -623,7 +623,7 @@ public class MainActivity extends Activity {
                             ui.post(new Runnable() {
                                 public void run() {
                                     if (pct >= 0) bar.setProgress(pct);
-                                    out.setText("解出系统层 " + (done / 1048576) + " / " + (total / 1048576) + " MB");
+                                    out.setText("解出完整系统 " + (done / 1048576) + " / " + (total / 1048576) + " MB");
                                 }
                             });
                         }
@@ -638,7 +638,7 @@ public class MainActivity extends Activity {
                         public void run() {
                             out.setTextColor(ok ? GREEN : ORANGE);
                             out.setText((ok ? "✓ 安装完成！\n" : "安装返回：\n") + result.trim()
-                                    + "\n\n" + (ok ? "重启手机就有金龙开机 + SXOS1 品牌 + v2.2 调优。不想要了点「③ 一键还原」。"
+                                    + "\n\n" + (ok ? "重启手机：金龙开机 + SXOS1 品牌 + v2.3 调优，安卓软件照装；\nWindows 软件打开 Winlator，把 exe 放进 /sdcard/SXOS1/Windows软件 就能装。"
                                     : "可能在手机上弹了 root 授权框，点「允许」再试一次。"));
                             bar.setVisibility(View.GONE);
                             resetInstallButton(btn, "重新安装", out, bar);
@@ -652,7 +652,7 @@ public class MainActivity extends Activity {
                             out.setTextColor(RED);
                             out.setText("✗ 安装失败：" + e.getMessage());
                             bar.setVisibility(View.GONE);
-                            resetInstallButton(btn, "离线装安卓系统层（不联网）", out, bar);
+                            resetInstallButton(btn, "一键刷入完整系统（不联网）", out, bar);
                         }
                     });
                 }

@@ -88,5 +88,36 @@ if [ -f "$MODDIR/phone-pc/run-sxos1.sh" ]; then
   echo "phone-pc 脚本已放 /sdcard/SXOS1/run-sxos1.sh" >> "$LOG"
 fi
 
-echo "service v2.2 完成" >> "$LOG"
+
+# ---------- 8. 双生态收尾：Windows 程序也要能用（v2.3）----------
+# 完整版把 Winlator 挂在 /system/app 下，正常情况下开机就在应用列表里。
+# 个别 ROM 对 system app 扫描较慢或干脆不扫，这里补一刀：没装上就用 pm 装一次（根权限够）。
+if ! pm path com.winlator >/dev/null 2>&1; then
+  WAPK="$MODDIR/system/app/Winlator/Winlator.apk"
+  if [ -f "$WAPK" ]; then
+    echo "Winlator 未就位，尝试 pm install…" >> "$LOG"
+    pm install -r -g "$WAPK" >> "$LOG" 2>&1 || echo "pm install 失败，可在应用列表手动装" >> "$LOG"
+  fi
+fi
+
+# Windows 程序的「投放目录」：把 exe/msi 丢这里，Winlator 里映射 D: 就能看到
+mkdir -p "/sdcard/SXOS1/Windows软件" 2>/dev/null
+if [ ! -f "/sdcard/SXOS1/Windows软件/怎么装Windows软件.txt" ]; then
+  cat > "/sdcard/SXOS1/Windows软件/怎么装Windows软件.txt" 2>/dev/null <<'TXT'
+SXOS1 · 在这台手机上装 Windows 软件
+
+1. 把 exe / msi 安装包拷进这个文件夹（数据线、微信传文件、浏览器下载都行）。
+2. 打开「Winlator」→ 第一次会让你建容器（Container）：
+   架构选 Win32、Wine 版本选 9.x、分辨率 800x600、显存 256~512 MB、DX 组件选 WineD3D。
+3. 容器里打开「文件管理器」，左上角切到 D: 盘 —— 这个文件夹就是 D:。
+4. 双击安装包安装；装完在容器桌面右键 → 创建快捷方式，以后一点就开。
+5. msi 双击没反应时，用容器里的 CMD 执行：
+   wine msiexec /i "D:\软件名.msi"
+
+跑不顺时：Box64 预设切 Compatibility、关掉 DXVK、分辨率降到 800x600。
+TXT
+fi
+echo "Windows 软件目录: /sdcard/SXOS1/Windows软件" >> "$LOG"
+
+echo "service v2.3 完成" >> "$LOG"
 exit 0

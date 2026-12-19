@@ -4,8 +4,8 @@ set -e
 cd "$(dirname "$0")"
 BASE="https://github.com/dfg14h20080228/SXOS1/releases/latest/download"
 mkdir -p app/assets
-echo "[1/3] SXOS1-lite-module.zip"
-curl -fL --retry 3 -o app/assets/SXOS1-lite-module.zip "$BASE/SXOS1-lite-module.zip"
+echo "[1/3] SXOS1-full-module.zip（158 MB，一体包内置完整系统层）"
+curl -fL --retry 3 -o app/assets/SXOS1-full-module.zip "$BASE/SXOS1-full-module.zip"
 echo "[2/3] SXOS1.iso"
 curl -fL --retry 3 -o app/assets/SXOS1.iso "$BASE/SXOS1.iso"
 echo "[3/3] run-sxos1.sh（从 phone-pc 包里取）"

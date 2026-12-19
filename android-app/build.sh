@@ -14,9 +14,10 @@ echo "[2/7] aapt2 link"
 $BT/aapt2 link -o build/base.apk \
   -I $AJAR \
   --manifest app/AndroidManifest.xml \
+  -A app/assets \
   --java build/gen \
   --min-sdk-version 21 --target-sdk-version 33 \
-  --version-code 10 --version-name 1.8.2 \
+  --version-code 16 --version-name 1.13.1 \
   build/res.zip
 
 echo "[3/7] javac"

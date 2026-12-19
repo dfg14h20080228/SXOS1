@@ -69,8 +69,8 @@ public class MainActivity extends Activity {
     String iName = "SXOS1-精简版.zip";
     long iMin = 6L * 1024 * 1024;
     static final int REQ_SAVE = 1001;
-    static final int MY_CODE = 10;
-    static final String MY_NAME = "1.8.2";
+    static final int MY_CODE = 11;
+    static final String MY_NAME = "1.9.0";
     static final String CH_ID = "dl";
 
     @Override
@@ -313,6 +313,17 @@ public class MainActivity extends Activity {
         cU.addView(updateBtn, btnLp());
         content.addView(cU, cardLp());
 
+        // 卡片：电脑版镜像（本轮新加，电脑上能真跑的那套）
+        LinearLayout cP = card("电脑版 SXOS1（能装到 PC / 虚拟机）",
+                "自己写的 x86 系统，不依赖安卓：QEMU/VMware 直接引导，也能写 U 盘在 x86 电脑上启动。"
+                        + "注意这是演示级系统，能开机、能点应用，跑不了 APK 和 Windows 程序——那两个走安卓版 + Winlator。");
+        Button bP = button("下载电脑版镜像 SXOS1.iso（1.5 MB）", 0xFF22222C, 0xFFCCCCD4);
+        bP.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { open(Installer.ISO_URL); }
+        });
+        cP.addView(bP, btnLp());
+        content.addView(cP, cardLp());
+
         // 卡片四：没 root
         LinearLayout c4 = card("手机没 root？两条路", "");
         TextView t4 = bodyText("· 想零风险：先装上面 158 MB 系统层，需要 Magisk root。\n"
@@ -327,7 +338,7 @@ public class MainActivity extends Activity {
         content.addView(c4, cardLp());
 
         TextView foot = new TextView(this);
-        foot.setText("版本 1.8.2 · 杨凌同城水电维修 专用\n只读检测，不改系统分区；模块可随时卸载还原");
+        foot.setText("版本 " + MY_NAME + " · 杨凌同城水电维修 专用\n只读检测，不改系统分区；模块可随时卸载还原");
         foot.setTextColor(0xFF55555E);
         foot.setTextSize(11);
         foot.setLineSpacing(dp(3), 1f);

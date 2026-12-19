@@ -30,6 +30,8 @@ public class Installer {
     public static final String WINLATOR_URL_BACKUP = "https://gh-proxy.com/https://github.com/brunodev85/winlator/releases/download/v11.3.0/Winlator_11.3.apk";
     /** 更新检查备用源：GitHub 最新发布（主源页面挂掉时用） */
     public static final String GITHUB_API_LATEST = "https://api.github.com/repos/dfg14h20080228/SXOS1/releases/latest";
+    /** 电脑版镜像（x86 内核 ISO），跟着最新发布走 */
+    public static final String ISO_URL = "https://github.com/dfg14h20080228/SXOS1/releases/latest/download/SXOS1.iso";
     public static final String PKG_URL = "https://aka.doubaocdn.com/s/1PctytHPg4";
     public static final String MODULE_ID = "sxos1system";
 
